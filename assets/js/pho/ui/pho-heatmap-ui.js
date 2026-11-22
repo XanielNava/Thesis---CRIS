@@ -1,7 +1,8 @@
 /* ==========================================================================
-   CRIS PHO MODULE — HEATMAP UI CONTROLLER (pho-heat-map-ui.js)
-   Handles Leaflet Map & Basemap Switcher, Heatmap Layer Rendering, KPI Cards,
-   Top Municipalities Ranking Panel, Filters, and Logout Modal.
+   CRIS PHO MODULE — HEATMAP UI CONTROLLER (pho-heatmap-ui.js)
+   Handles the Leaflet map and basemap switcher, clustered geospatial density
+   heatmap, location popups, KPI cards, Top Municipalities panel, filters,
+   and logout dialog.
    ========================================================================== */
 
 import {
@@ -20,10 +21,24 @@ HTMLCanvasElement.prototype.getContext = function (type, attributes) {
     return originalGetContext.call(this, type, attributes);
 };
 
+/* ==========================================================================
+   1. CONFIGURATION
+   ========================================================================== */
+
 const MAP_CENTER = [10.90, 122.60];
 const MAP_ZOOM = 9;
 const FALLBACK_POPULATION = 2082616;
 const TOP_MUNICIPALITY_COUNT = 5;
+
+// Prevalence per 1.5 million population; Incidence & Mortality as percentages
+const PREVALENCE_BASE = 1500000;
+const PERCENTAGE_BASE = 100;
+
+// Heat blob radius, cluster spread, and invisible click area
+const HEAT_RADIUS_PX = 30;
+const HIT_RADIUS_PX = 14;
+const MIN_WEIGHT = 0.2;
+const CLUSTER_SPREAD_DEG = 0.018;
 
 const BASEMAPS = {
     satellite: {
@@ -39,20 +54,38 @@ const BASEMAPS = {
     }
 };
 
-const LAYER_STYLES = {
-    bite: {
-        markerColor: '#EA6113',
-        gradient: { '0.2': '#FFE082', '0.5': '#FFB300', '0.8': '#EA6113', '1.0': '#8C2F00' }
-    },
-    human: {
-        markerColor: '#C62828',
-        gradient: { '0.2': '#FFCDD2', '0.5': '#EF5350', '0.8': '#C62828', '1.0': '#7F0000' }
-    },
-    animal: {
-        markerColor: '#1565C0',
-        gradient: { '0.2': '#BBDEFB', '0.5': '#42A5F5', '0.8': '#1565C0', '1.0': '#002171' }
-    }
+// Colour stops from low (edge) to high (core), per layer
+const PALETTES = {
+    bite: [
+        [0.0, '#FFF3B0'],
+        [0.25, '#FFC857'],
+        [0.5, '#FB8C2A'],
+        [0.75, '#E8431A'],
+        [1.0, '#B01010']
+    ],
+    human: [
+        [0.0, '#FDE2E4'],
+        [0.3, '#F28B9B'],
+        [0.6, '#D62828'],
+        [1.0, '#5C0A12']
+    ],
+    animal: [
+        [0.0, '#DCEBFF'],
+        [0.3, '#7FB3F0'],
+        [0.6, '#1565C0'],
+        [1.0, '#0A2463']
+    ]
 };
+
+const LEGEND_COLORS = {
+    bite: '#EA6113',
+    human: '#C62828',
+    animal: '#1565C0'
+};
+
+/* ==========================================================================
+   2. STATE
+   ========================================================================== */
 
 let map = null;
 let basemapLayer = null;
@@ -62,7 +95,7 @@ let liveRows = [];
 let combinedData = [];
 let totalHumanPopulation = 0;
 let municipalityPopulations = {};
-let currentHeatLayer = null;
+let heatLayer = null;
 let markerLayer = null;
 let yearFilter = null;
 let municipalityFilter = null;
@@ -73,7 +106,12 @@ let casesLoaded = false;
 let loadFailed = false;
 let unsubscribeLive = null;
 
+/* ==========================================================================
+   3. HELPERS
+   ========================================================================== */
+
 const $ = (id) => document.getElementById(id);
+
 const esc = (value) =>
     String(value ?? '').replace(/[&<>"']/g, (c) => ({
         '&': '&amp;',
@@ -82,8 +120,23 @@ const esc = (value) =>
         '"': '&quot;',
         "'": '&#39;'
     }[c]));
+
+const num = (value) => Number(value) || 0;
+
 const isValidCoord = (lat, lng) =>
     Number.isFinite(lat) && Number.isFinite(lng) && lat !== 0 && lng !== 0;
+
+const prevalencePer1500k = (count, population) =>
+    population > 0 ? (count / population) * PREVALENCE_BASE : 0;
+
+const ratePercentage = (count, population) =>
+    population > 0 ? (count / population) * PERCENTAGE_BASE : 0;
+
+const formatNumber = (value) =>
+    value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const formatPercentage = (value) =>
+    `${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
 
 function setText(id, value) {
     const el = $(id);
@@ -99,8 +152,149 @@ function currentLayer() {
     return layerFilter ? layerFilter.value : 'bite';
 }
 
+function metricValue(row, layer) {
+    if (layer === 'human') return num(row['Human Rabies Deaths']);
+    if (layer === 'animal') return num(row['Animal Rabies Deaths']);
+    return num(row['Animal Bite Cases']);
+}
+
 /* ==========================================================================
-   1. MAP & BASEMAP CONTROLS
+   4. DENSITY HEAT LAYER (canvas, fixed pixel radius)
+   ========================================================================== */
+
+function hexToRgb(hex) {
+    const n = parseInt(hex.replace('#', ''), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function buildPaletteLut(stops) {
+    const parsed = stops.map(([pos, hex]) => [pos, hexToRgb(hex)]);
+    const lut = new Array(256);
+
+    for (let i = 0; i < 256; i++) {
+        const t = i / 255;
+
+        let j = 0;
+        while (j < parsed.length - 2 && t > parsed[j + 1][0]) j++;
+
+        const [p0, c0] = parsed[j];
+        const [p1, c1] = parsed[j + 1];
+        const k = p1 === p0 ? 0 : Math.min(1, Math.max(0, (t - p0) / (p1 - p0)));
+        const rgb = c0.map((v, idx) => Math.round(v + (c1[idx] - v) * k));
+        const alpha = Math.round(255 * Math.min(1, 0.4 + 0.6 * t));
+
+        lut[i] = [rgb[0], rgb[1], rgb[2], alpha];
+    }
+    return lut;
+}
+
+function buildBlobStamp(radius) {
+    const canvas = document.createElement('canvas');
+    canvas.width = radius * 2;
+    canvas.height = radius * 2;
+    const ctx = canvas.getContext('2d');
+
+    const gradient = ctx.createRadialGradient(radius, radius, 0, radius, radius, radius);
+    gradient.addColorStop(0, 'rgba(0,0,0,1)');
+    gradient.addColorStop(0.5, 'rgba(0,0,0,0.5)');
+    gradient.addColorStop(1, 'rgba(0,0,0,0)');
+
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    return canvas;
+}
+
+const HeatCanvasLayer = L.Layer.extend({
+    initialize(points, options) {
+        L.setOptions(this, options);
+        this._points = points;
+    },
+
+    onAdd(map) {
+        this._map = map;
+        this._canvas = L.DomUtil.create('canvas', 'hm-heat-canvas');
+        this._canvas.style.position = 'absolute';
+        this._canvas.style.pointerEvents = 'none';
+        map.getPanes().overlayPane.appendChild(this._canvas);
+
+        this._stamp = buildBlobStamp(this.options.radius);
+        this._lut = buildPaletteLut(this.options.palette);
+        this._acc = document.createElement('canvas');
+
+        map.on('moveend zoomend viewreset resize', this._reset, this);
+        this._reset();
+    },
+
+    onRemove(map) {
+        map.off('moveend zoomend viewreset resize', this._reset, this);
+        if (this._canvas) this._canvas.remove();
+        this._canvas = null;
+    },
+
+    _reset() {
+        if (!this._map || !this._canvas) return;
+
+        const size = this._map.getSize();
+        this._canvas.width = size.x;
+        this._canvas.height = size.y;
+
+        const topLeft = this._map.containerPointToLayerPoint([0, 0]);
+        L.DomUtil.setPosition(this._canvas, topLeft);
+
+        this._redraw();
+    },
+
+    _redraw() {
+        const canvas = this._canvas;
+        if (!canvas) return;
+
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        if (!this._points.length) return;
+
+        const acc = this._acc;
+        acc.width = canvas.width;
+        acc.height = canvas.height;
+        const aCtx = acc.getContext('2d');
+        aCtx.clearRect(0, 0, acc.width, acc.height);
+
+        const R = this.options.radius;
+
+        this._points.forEach((p) => {
+            const pt = this._map.latLngToContainerPoint([p.lat, p.lng]);
+            if (pt.x < -R || pt.y < -R || pt.x > canvas.width + R || pt.y > canvas.height + R) return;
+
+            aCtx.globalAlpha = p.w;
+            aCtx.drawImage(this._stamp, pt.x - R, pt.y - R);
+        });
+
+        aCtx.globalAlpha = 1;
+
+        const image = aCtx.getImageData(0, 0, acc.width, acc.height);
+        const data = image.data;
+        const lut = this._lut;
+
+        for (let i = 3; i < data.length; i += 4) {
+            const a = data[i];
+            if (a === 0) continue;
+            const colour = lut[a];
+            data[i - 3] = colour[0];
+            data[i - 2] = colour[1];
+            data[i - 1] = colour[2];
+            data[i] = colour[3];
+        }
+
+        ctx.putImageData(image, 0, 0);
+    },
+
+    setPoints(points) {
+        this._points = points;
+        this._redraw();
+    }
+});
+
+/* ==========================================================================
+   5. MAP & BASEMAP CONTROLS
    ========================================================================== */
 
 function initializeMap() {
@@ -162,7 +356,7 @@ function fitToData() {
 }
 
 /* ==========================================================================
-   2. DATA MERGING, FILTERS & KPI STATISTICS
+   6. DATA MERGING & FILTERS
    ========================================================================== */
 
 function mergeHeatmapDatasets() {
@@ -174,9 +368,9 @@ function mergeHeatmapDatasets() {
             mergedMap.set(key, { ...row });
         } else {
             const existing = mergedMap.get(key);
-            existing['Animal Bite Cases'] += Number(row['Animal Bite Cases']) || 0;
-            existing['Human Rabies Deaths'] += Number(row['Human Rabies Deaths']) || 0;
-            existing['Animal Rabies Deaths'] += Number(row['Animal Rabies Deaths']) || 0;
+            existing['Animal Bite Cases'] += num(row['Animal Bite Cases']);
+            existing['Human Rabies Deaths'] += num(row['Human Rabies Deaths']);
+            existing['Animal Rabies Deaths'] += num(row['Animal Rabies Deaths']);
         }
     });
 
@@ -218,8 +412,8 @@ function populateFilters() {
     }
 }
 
-function getFilteredData() {
-    let filtered = [...combinedData];
+function getFilteredRows(sourceRows) {
+    let filtered = [...sourceRows];
     if (yearFilter && yearFilter.value !== 'All') {
         filtered = filtered.filter((item) => String(item.Year) === yearFilter.value);
     }
@@ -231,6 +425,17 @@ function getFilteredData() {
     }
     return filtered;
 }
+
+function getFilteredData() {
+    return getFilteredRows(combinedData);
+}
+
+/* ==========================================================================
+   7. KPI CARDS
+   - Prevalence Rate (per 1.5M pop.) = (No. of rabies cases / Total pop.) x 1,500,000
+   - Incidents Rate (New Cases %) = (No. of new animal bite cases / Total pop.) x 100
+   - Mortality Rate (%) = (No. of rabies deaths / Total mid-year pop.) x 100
+   ========================================================================== */
 
 function updateHumanPopulationCard() {
     const card = populationCard || $('humanPopulation');
@@ -244,51 +449,61 @@ function updateHumanPopulationCard() {
     }
 }
 
+function getActivePopulation(municipalitiesInData) {
+    let population = 0;
+
+    if (municipalityFilter && municipalityFilter.value !== 'All') {
+        population =
+            municipalityPopulations[municipalityFilter.value.trim().toLowerCase()] || 0;
+    } else if (totalHumanPopulation > 0) {
+        population = totalHumanPopulation;
+    } else {
+        municipalitiesInData.forEach((mun) => {
+            population += municipalityPopulations[mun] || 0;
+        });
+    }
+
+    return population > 0 ? population : FALLBACK_POPULATION;
+}
+
 function updateStatistics(data) {
     updateHumanPopulationCard();
 
-    const prevalenceCard = $('prevalenceRate');
-    const incidentsCard = $('incidentsRate');
-    const mortalityCard = $('mortalityRate');
+    let totalRabiesCases = 0;
+    let deathTotal = 0;
+    const municipalitiesInData = new Set();
 
-    let biteTotal = 0;
-    let humanTotal = 0;
-    const trackedMunicipalitiesInFilter = new Set();
+    (data || []).forEach((row) => {
+        const bites = num(row['Animal Bite Cases']);
+        const humanDeaths = num(row['Human Rabies Deaths']);
+        const animalDeaths = num(row['Animal Rabies Deaths']);
+        totalRabiesCases += bites + humanDeaths + animalDeaths;
+        deathTotal += humanDeaths + animalDeaths;
+        if (row.Municipality) {
+            municipalitiesInData.add(row.Municipality.trim().toLowerCase());
+        }
+    });
 
-    if (data && data.length > 0) {
-        data.forEach((row) => {
-            biteTotal += Number(row['Animal Bite Cases']) || 0;
-            humanTotal += Number(row['Human Rabies Deaths']) || 0;
-            if (row.Municipality) {
-                trackedMunicipalitiesInFilter.add(row.Municipality.trim().toLowerCase());
-            }
-        });
-    }
+    const filteredLive = getFilteredRows(liveRows);
+    const newBiteCases = filteredLive.reduce(
+        (sum, row) => sum + num(row['Animal Bite Cases']),
+        0
+    );
 
-    let activePopulation = 0;
-    if (municipalityFilter && municipalityFilter.value !== 'All') {
-        activePopulation =
-            municipalityPopulations[municipalityFilter.value.trim().toLowerCase()] || 0;
-    } else if (totalHumanPopulation > 0) {
-        activePopulation = totalHumanPopulation;
-    } else {
-        trackedMunicipalitiesInFilter.forEach((mun) => {
-            activePopulation += municipalityPopulations[mun] || 0;
-        });
-    }
+    const population = getActivePopulation(municipalitiesInData);
 
-    if (activePopulation === 0) {
-        activePopulation = FALLBACK_POPULATION;
-    }
+    const prevRate = prevalencePer1500k(totalRabiesCases, population);
+    const incRatePct = ratePercentage(newBiteCases, population);
+    const mortRatePct = ratePercentage(deathTotal, population);
 
-    const prevRate = (biteTotal / activePopulation) * 100;
-    const incRate = (biteTotal / activePopulation) * 100;
-    const mortRate = (humanTotal / activePopulation) * 100;
-
-    if (prevalenceCard) prevalenceCard.textContent = `${prevRate.toFixed(2)}%`;
-    if (incidentsCard) incidentsCard.textContent = `${incRate.toFixed(2)}%`;
-    if (mortalityCard) mortalityCard.textContent = `${mortRate.toFixed(2)}%`;
+    setText('prevalenceRate', formatNumber(prevRate));
+    setText('incidentsRate', formatPercentage(incRatePct));
+    setText('mortalityRate', formatPercentage(mortRatePct));
 }
+
+/* ==========================================================================
+   8. TOP MUNICIPALITIES PANEL
+   ========================================================================== */
 
 function updateTopMunicipalities(data) {
     const panel = $('topMunicipalities');
@@ -297,8 +512,7 @@ function updateTopMunicipalities(data) {
     const totals = {};
     (data || []).forEach((row) => {
         if (!row.Municipality) return;
-        totals[row.Municipality] =
-            (totals[row.Municipality] || 0) + (Number(row['Animal Bite Cases']) || 0);
+        totals[row.Municipality] = (totals[row.Municipality] || 0) + num(row['Animal Bite Cases']);
     });
 
     const ranking = Object.entries(totals)
@@ -322,100 +536,132 @@ function updateTopMunicipalities(data) {
 }
 
 /* ==========================================================================
-   3. HEATMAP DRAWING & MARKERS
+   9. GEOSPATIAL CLUSTERING & HEATMAP DRAWING
    ========================================================================== */
 
-function buildPopup(row, biteCases, humanDeaths, animalDeaths) {
-    return `
-        <div class="popup-title">${esc(row.Municipality)}</div>
-        <dl class="popup-grid">
-            <dt>Year</dt><dd>${esc(row.Year)}</dd>
-            <dt>Bite cases</dt><dd>${biteCases.toLocaleString()}</dd>
-            <dt>Human deaths</dt><dd>${humanDeaths.toLocaleString()}</dd>
-            <dt>Animal deaths</dt><dd>${animalDeaths.toLocaleString()}</dd>
-        </dl>`;
-}
-
-function clearMap() {
-    if (!map) return;
-    if (currentHeatLayer) {
-        map.removeLayer(currentHeatLayer);
-        currentHeatLayer = null;
-    }
-    if (markerLayer) markerLayer.clearLayers();
-}
-
-function drawHeatmap(data) {
-    clearMap();
-    if (!map || !data || data.length === 0 || typeof L.heatLayer !== 'function') return;
-
-    const selectedLayer = currentLayer();
-    const style = LAYER_STYLES[selectedLayer] || LAYER_STYLES.bite;
-    const bounds = [];
-    const heatPoints = [];
-    let maxMetric = 1;
-
-    data.forEach((row) => {
-        let val = 0;
-        if (selectedLayer === 'bite') val = Number(row['Animal Bite Cases']) || 0;
-        else if (selectedLayer === 'human') val = Number(row['Human Rabies Deaths']) || 0;
-        else if (selectedLayer === 'animal') val = Number(row['Animal Rabies Deaths']) || 0;
-        if (val > maxMetric) maxMetric = val;
-    });
+function groupByLocation(data, layer) {
+    const groups = new Map();
 
     data.forEach((row) => {
         const lat = Number(row.Latitude);
         const lng = Number(row.Longitude);
         if (!isValidCoord(lat, lng)) return;
 
-        bounds.push([lat, lng]);
-        const biteCases = Number(row['Animal Bite Cases']) || 0;
-        const humanDeaths = Number(row['Human Rabies Deaths']) || 0;
-        const animalDeaths = Number(row['Animal Rabies Deaths']) || 0;
-
-        let activeMetric = biteCases;
-        if (selectedLayer === 'human') activeMetric = humanDeaths;
-        else if (selectedLayer === 'animal') activeMetric = animalDeaths;
-
-        if (activeMetric > 0) {
-            heatPoints.push([
-                lat,
-                lng,
-                Math.min(Math.max(activeMetric / maxMetric, 0.15), 1.0)
-            ]);
+        const key = `${lat.toFixed(5)},${lng.toFixed(5)}`;
+        if (!groups.has(key)) {
+            groups.set(key, { lat, lng, rows: [], value: 0 });
         }
 
-        const markerRadius =
-            activeMetric > 0
-                ? Math.min(Math.max(4 + (activeMetric / maxMetric) * 8, 4), 12)
-                : 4;
-
-        const marker = L.circleMarker([lat, lng], {
-            radius: markerRadius,
-            color: '#ffffff',
-            weight: 1.5,
-            fillColor: style.markerColor,
-            fillOpacity: 0.9
-        });
-        marker.bindPopup(buildPopup(row, biteCases, humanDeaths, animalDeaths), {
-            className: 'heat-popup'
-        });
-        if (markerLayer) markerLayer.addLayer(marker);
+        const group = groups.get(key);
+        group.rows.push(row);
+        group.value += metricValue(row, layer);
     });
 
-    currentHeatLayer = L.heatLayer(heatPoints, {
-        radius: 35,
-        blur: 22,
-        maxZoom: 14,
-        max: 1.0,
-        minOpacity: 0.35,
-        gradient: style.gradient
+    return Array.from(groups.values());
+}
+
+function buildClusterPoints(lat, lng, value, maxValue, indexOffset = 0) {
+    const baseWeight = Math.min(1, Math.max(MIN_WEIGHT, Math.sqrt(value / maxValue)));
+    const clusterCount = Math.min(12, Math.max(3, Math.round(Math.log2(value + 2) * 2)));
+    const points = [{ lat, lng, w: baseWeight }];
+
+    for (let i = 0; i < clusterCount; i++) {
+        const angle = ((i + indexOffset * 0.618) * 2.39996) % (Math.PI * 2);
+        const radius = CLUSTER_SPREAD_DEG * Math.sqrt((i + 1) / clusterCount);
+        points.push({
+            lat: lat + Math.cos(angle) * radius,
+            lng: lng + Math.sin(angle) * radius,
+            w: Math.max(MIN_WEIGHT, baseWeight * (0.55 + 0.45 * (1 - i / clusterCount)))
+        });
+    }
+
+    return points;
+}
+
+function buildLocationPopup(location) {
+    const first = location.rows[0];
+    const title =
+        location.rows.length === 1
+            ? esc(first.Municipality)
+            : `${esc(first.Municipality)} (${location.rows.length} records)`;
+
+    const bodyRows = [...location.rows]
+        .sort((a, b) => num(b.Year) - num(a.Year))
+        .map(
+            (row) => `
+            <tr>
+                <td>${esc(row.Year)}</td>
+                <td>${num(row['Animal Bite Cases']).toLocaleString()}</td>
+                <td>${num(row['Human Rabies Deaths']).toLocaleString()}</td>
+                <td>${num(row['Animal Rabies Deaths']).toLocaleString()}</td>
+            </tr>`
+        )
+        .join('');
+
+    return `
+        <div class="popup-title">${title}</div>
+        <table class="popup-table">
+            <thead>
+                <tr><th>Year</th><th>Bites</th><th>Human deaths</th><th>Animal deaths</th></tr>
+            </thead>
+            <tbody>${bodyRows}</tbody>
+        </table>`;
+}
+
+function clearMap() {
+    if (heatLayer && map) {
+        map.removeLayer(heatLayer);
+        heatLayer = null;
+    }
+    if (markerLayer) markerLayer.clearLayers();
+}
+
+function drawHeatmap(data) {
+    clearMap();
+    if (!map || !data || data.length === 0) return;
+
+    const layer = currentLayer();
+    const palette = PALETTES[layer] || PALETTES.bite;
+    const locations = groupByLocation(data, layer);
+    if (locations.length === 0) return;
+
+    const maxValue = Math.max(1, ...locations.map((loc) => loc.value));
+    const points = [];
+
+    locations
+        .filter((loc) => loc.value > 0)
+        .forEach((loc, idx) => {
+            points.push(...buildClusterPoints(loc.lat, loc.lng, loc.value, maxValue, idx));
+        });
+
+    heatLayer = new HeatCanvasLayer(points, {
+        radius: HEAT_RADIUS_PX,
+        palette
     }).addTo(map);
+
+    const bounds = [];
+    locations.forEach((loc) => {
+        bounds.push([loc.lat, loc.lng]);
+
+        const hit = L.circleMarker([loc.lat, loc.lng], {
+            radius: HIT_RADIUS_PX,
+            stroke: false,
+            fillColor: LEGEND_COLORS[layer] || LEGEND_COLORS.bite,
+            fillOpacity: 0,
+            interactive: true
+        });
+        hit.bindPopup(buildLocationPopup(loc), { className: 'heat-popup' });
+        markerLayer.addLayer(hit);
+    });
 
     if (bounds.length > 0) {
         map.fitBounds(bounds, { padding: [40, 40] });
     }
 }
+
+/* ==========================================================================
+   10. LEGEND, MAP STATES & REFRESH
+   ========================================================================== */
 
 function updateLegend() {
     const active = currentLayer();
@@ -430,12 +676,15 @@ function updateMapState(data) {
         setHidden('mapEmpty', true);
         return;
     }
+
     setHidden('mapLoading', true);
+
     if (loadFailed) {
         setText('mapEmptyText', 'Unable to load case data. Please refresh the page.');
         setHidden('mapEmpty', false);
         return;
     }
+
     if (!data || data.length === 0) {
         setText(
             'mapEmptyText',
@@ -446,6 +695,7 @@ function updateMapState(data) {
         setHidden('mapEmpty', false);
         return;
     }
+
     setHidden('mapEmpty', true);
 }
 
@@ -463,7 +713,7 @@ function refreshMap() {
 }
 
 /* ==========================================================================
-   4. CONTROLS, LOGOUT MODAL & BOOTSTRAP
+   11. LOGOUT DIALOG
    ========================================================================== */
 
 function setupLogoutModal() {
@@ -509,6 +759,10 @@ function setupLogoutModal() {
         }
     });
 }
+
+/* ==========================================================================
+   12. CONTROLS & BOOTSTRAP
+   ========================================================================== */
 
 function initializeControls() {
     yearFilter = $('yearFilter');

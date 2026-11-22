@@ -2,8 +2,9 @@
    PHO HEATMAPS — stylesheet
    Sidebar styles come from sidebar-master.css (loaded before this file).
    Sections: 1 Tokens, 2 Base, 3 Layout, 4 Header, 5 Toolbar, 6 Stat cards,
-             7 Map workspace, 8 Map overlays, 9 Side panel, 10 Leaflet,
-             11 Buttons, 12 Logout dialog, 13 Responsive
+             7 Map workspace, 8 Map overlays, 9 Map markers (fixed size),
+             10 Side panel, 11 Leaflet, 12 Buttons, 13 Logout dialog,
+             14 Responsive
    ========================================================================== */
 
 /* 1. TOKENS ------------------------------------------------------------------ */
@@ -48,7 +49,6 @@ body {
     overflow: hidden;
 }
 
-/* Sidebar geometry and states are handled by sidebar-master.css */
 .main-content {
     flex: 1;
     min-width: 0;
@@ -85,19 +85,6 @@ body {
     font-size: 13px;
     opacity: 0.92;
     margin-top: 4px;
-}
-
-.header-chip {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    background: rgba(255, 255, 255, 0.2);
-    border: 1px solid rgba(255, 255, 255, 0.3);
-    padding: 8px 16px;
-    border-radius: 999px;
-    font-size: 12.5px;
-    font-weight: 700;
-    white-space: nowrap;
 }
 
 /* 5. TOOLBAR ----------------------------------------------------------------- */
@@ -214,6 +201,7 @@ body {
     font-weight: 900;
     color: var(--text-dark);
     line-height: 1.1;
+    font-variant-numeric: tabular-nums;
 }
 
 /* 7. MAP WORKSPACE ----------------------------------------------------------- */
@@ -370,10 +358,60 @@ body {
 }
 
 .bite-color   { background-color: #EA6113; }
-.human-color  { background-color: #B71C1C; }
+.human-color  { background-color: #C62828; }
 .animal-color { background-color: #1565C0; }
 
-/* 9. SIDE PANEL -------------------------------------------------------------- */
+/* 9. MAP MARKERS (fixed pixel size: identical at every zoom level) ----------- */
+.hm-icon {
+    background: none;
+    border: none;
+}
+
+.hm-glow {
+    display: block;
+    width: var(--glow-size);
+    height: var(--glow-size);
+    border-radius: 50%;
+    background: radial-gradient(circle, var(--glow-color) 0%, transparent 70%);
+    opacity: var(--glow-alpha);
+    pointer-events: none;
+}
+
+.hm-bubble {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--bubble-size);
+    height: var(--bubble-size);
+    border-radius: 50%;
+    background: var(--bubble-color);
+    color: #ffffff;
+    border: 2px solid #ffffff;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    font-size: 11px;
+    font-weight: 800;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: transform 0.15s ease;
+}
+
+.hm-bubble:hover {
+    transform: scale(1.12);
+}
+
+.hm-dot {
+    display: block;
+    width: 8px;
+    height: 8px;
+    margin: 2px;
+    border-radius: 50%;
+    background: var(--navy);
+    border: 2px solid #ffffff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+/* 10. SIDE PANEL ------------------------------------------------------------- */
 .side-panel {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -447,7 +485,7 @@ body {
     padding: 12px 0;
 }
 
-/* 10. LEAFLET OVERRIDES ------------------------------------------------------ */
+/* 11. LEAFLET OVERRIDES ------------------------------------------------------ */
 .leaflet-container {
     background: #0f172a;
     font-family: 'Lato', sans-serif;
@@ -488,34 +526,43 @@ body {
 
 .heat-popup .leaflet-popup-content {
     margin: 12px 14px;
-    min-width: 190px;
+    min-width: 220px;
 }
 
 .popup-title {
     font-size: 14px;
     font-weight: 800;
     color: var(--text-dark);
-    margin-bottom: 6px;
+    margin-bottom: 8px;
     padding-bottom: 6px;
     border-bottom: 2px solid #f6ead4;
 }
 
-.popup-grid {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 4px 12px;
-    font-size: 12.5px;
+.popup-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
 }
 
-.popup-grid dt {
+.popup-table th {
+    text-align: right;
+    padding: 4px 6px;
     color: var(--text-muted);
     font-weight: 700;
+    border-bottom: 1px solid #f6ead4;
 }
 
-.popup-grid dd {
+.popup-table th:first-child,
+.popup-table td:first-child {
+    text-align: left;
+}
+
+.popup-table td {
+    text-align: right;
+    padding: 5px 6px;
     color: var(--text-dark);
     font-weight: 800;
-    text-align: right;
+    font-variant-numeric: tabular-nums;
 }
 
 ::-webkit-scrollbar {
@@ -527,7 +574,7 @@ body {
     border-radius: 10px;
 }
 
-/* 11. BUTTONS ---------------------------------------------------------------- */
+/* 12. BUTTONS ---------------------------------------------------------------- */
 .btn-reset {
     display: inline-flex;
     align-items: center;
@@ -549,7 +596,7 @@ body {
     color: #ffffff;
 }
 
-/* 12. LOGOUT DIALOG ---------------------------------------------------------- */
+/* 13. LOGOUT DIALOG ---------------------------------------------------------- */
 .logout-modal {
     position: fixed;
     inset: 0;
@@ -659,7 +706,7 @@ body {
     to   { opacity: 1; }
 }
 
-/* 13. RESPONSIVE ------------------------------------------------------------- */
+/* 14. RESPONSIVE ------------------------------------------------------------- */
 @media (max-width: 1280px) {
     .statistics-container {
         grid-template-columns: repeat(2, minmax(0, 1fr));

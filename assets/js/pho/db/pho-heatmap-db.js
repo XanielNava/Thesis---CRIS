@@ -3,7 +3,7 @@
    Handles Coordinate Mapping, Root `population-data` Retrieval, Real-Time
    `patients` Spatial Aggregation, Root `legacy-summary` Merging, and Sign-Out.
    ========================================================================== */
-
+   
 import { auth, db } from '../../firebase/firebase-config.js';
 import {
     collection,

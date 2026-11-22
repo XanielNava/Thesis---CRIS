@@ -1,4 +1,12 @@
-/* CRIS SUNSET PALETTE & LEDGER VARIABLES */
+/* ==========================================================================
+   PHO ANIMAL BITE CASES — stylesheet
+   Sidebar styles come from sidebar-master.css (loaded before this file).
+   Sections: 1 Tokens, 2 Base, 3 Layout, 4 Header, 5 Toolbar, 6 Summary report
+             (page 1), 7 Detailed table (page 2), 8 Pagination, 9 Logout dialog,
+             10 Print, 11 Responsive
+   ========================================================================== */
+
+/* 1. TOKENS ------------------------------------------------------------------ */
 :root {
     --text-muted: #7E8B9B;
     --text-light: #F1F5F9;
@@ -13,10 +21,15 @@
     --transition-smooth: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+/* 2. BASE -------------------------------------------------------------------- */
 * {
     margin: 0;
     padding: 0;
     box-sizing: border-box;
+}
+
+[hidden] {
+    display: none !important;
 }
 
 body {
@@ -26,7 +39,15 @@ body {
     overflow: hidden;
 }
 
-/* ================= MAIN CONTENT & HEADER ================= */
+/* 3. LAYOUT ------------------------------------------------------------------ */
+.app-layout {
+    display: flex;
+    height: 100vh;
+    width: 100%;
+    overflow: hidden;
+}
+
+/* Sidebar geometry and states are handled by sidebar-master.css */
 .main-content {
     flex: 1;
     min-width: 0;
@@ -39,6 +60,7 @@ body {
     gap: 20px;
 }
 
+/* 4. HEADER ------------------------------------------------------------------ */
 .header {
     display: flex;
     justify-content: space-between;
@@ -46,7 +68,7 @@ body {
     background: linear-gradient(90deg, var(--sunset-orange), var(--sunset-gold));
     padding: 18px 24px;
     border-radius: 12px;
-    color: white;
+    color: #ffffff;
     box-shadow: 0 4px 12px rgba(234, 97, 19, 0.2);
 }
 
@@ -64,21 +86,17 @@ body {
     font-weight: 500;
 }
 
-.text-danger { color: #d32f2f !important; }
-
-/* ================= LEDGER TOOLBAR ================= */
-.ledger-container {
-    background: var(--card-bg);
-    border-radius: 12px;
-    padding: 18px;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
-    border: 1px solid var(--border-color);
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
+.text-danger {
+    color: #d32f2f !important;
 }
 
-.ledger-toolbar {
+/* 5. TOOLBAR ----------------------------------------------------------------- */
+.report-toolbar {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 14px 18px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -86,10 +104,11 @@ body {
     gap: 12px;
 }
 
-.toolbar-left {
+.toolbar-left,
+.toolbar-actions {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
     flex-wrap: wrap;
 }
 
@@ -152,12 +171,46 @@ body {
     cursor: pointer;
 }
 
-.toolbar-actions {
-    display: flex;
-    align-items: center;
-    gap: 10px;
+.ledger-year-select:disabled {
+    color: #b0a594;
+    cursor: not-allowed;
 }
 
+/* View switch (Summary Report / Detailed Table) */
+.view-switch {
+    display: inline-flex;
+    gap: 4px;
+    padding: 4px;
+    background: #FFF4E5;
+    border: 1px solid #f6d9b5;
+    border-radius: 10px;
+}
+
+.view-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 14px;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text-dark);
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: var(--transition-smooth);
+}
+
+.view-btn:hover {
+    background: rgba(234, 97, 19, 0.08);
+}
+
+.view-btn.is-active {
+    background: var(--sunset-orange);
+    color: #ffffff;
+}
+
+/* Buttons */
 .btn {
     display: inline-flex;
     align-items: center;
@@ -194,10 +247,293 @@ body {
     border-color: #10b981;
 }
 
-/* ================= TABLE WRAPPER & STICKY 2-TIER MATRIX ================= */
+/* Page switching: only the active view is shown on screen */
+.report-view {
+    display: none;
+}
+
+.report-view.is-active {
+    display: block;
+}
+
+/* 6. SUMMARY REPORT (PAGE 1) ------------------------------------------------- */
+.report-page {
+    position: relative;
+    background: #ffffff;
+    border: 1px solid var(--border-color);
+    border-radius: 14px;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.05);
+    padding: 34px 38px 26px;
+    max-width: 1080px;
+    margin: 0 auto;
+}
+
+.report-tag {
+    position: absolute;
+    top: 16px;
+    left: 20px;
+    background: #FFF4E5;
+    color: var(--sunset-orange);
+    border: 1px solid #f6d9b5;
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 10.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.report-head {
+    text-align: center;
+    padding-bottom: 16px;
+    margin-bottom: 20px;
+    border-bottom: 2px solid var(--sunset-orange);
+}
+
+.report-head h2 {
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--text-dark);
+    letter-spacing: 0.2px;
+}
+
+.report-period {
+    margin-top: 6px;
+    font-size: 14px;
+    color: var(--text-dark);
+}
+
+.report-period strong {
+    color: var(--sunset-orange);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+}
+
+.summary-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 14px;
+    margin-bottom: 16px;
+    border-radius: 10px;
+    background: #fff7ec;
+    border: 1px dashed #f6d9b5;
+    color: var(--text-muted);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.summary-empty i {
+    color: var(--sunset-orange);
+}
+
+.report-hero {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+    background: linear-gradient(90deg, #FFF4E5, #FFFAF0);
+    border: 1px solid #f6d9b5;
+    border-radius: 12px;
+    padding: 16px 22px;
+    margin-bottom: 18px;
+}
+
+.hero-label {
+    font-size: 15px;
+    font-weight: 800;
+    color: var(--text-dark);
+}
+
+.hero-note {
+    margin-top: 4px;
+    font-size: 11.5px;
+    font-style: italic;
+    color: var(--text-muted);
+    max-width: 560px;
+    line-height: 1.45;
+}
+
+.hero-value {
+    font-size: 40px;
+    font-weight: 900;
+    color: var(--sunset-orange);
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+
+.report-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+}
+
+.report-card {
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 14px 16px;
+    background: #ffffff;
+    break-inside: avoid;
+}
+
+.report-card.span-2 {
+    grid-column: span 2;
+}
+
+.report-card h3 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--text-dark);
+    margin-bottom: 8px;
+}
+
+.sec-letter {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--sunset-orange);
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 800;
+    flex-shrink: 0;
+}
+
+.sec-letter.roman {
+    width: auto;
+    min-width: 24px;
+    padding: 0 7px;
+    border-radius: 6px;
+}
+
+.report-rows {
+    display: flex;
+    flex-direction: column;
+}
+
+.report-rows > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    padding: 7px 0;
+    border-bottom: 1px dashed #f0e4cf;
+    font-size: 13.5px;
+}
+
+.report-rows > div:last-child {
+    border-bottom: none;
+}
+
+.report-rows dt {
+    color: #4b3320;
+}
+
+.report-rows dd {
+    font-weight: 800;
+    color: var(--text-dark);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+.report-rows > div.indent dt {
+    padding-left: 14px;
+    color: #6b5440;
+}
+
+.report-rows > div.subtotal {
+    margin-top: 4px;
+    padding-top: 9px;
+    border-top: 1px solid #f6d9b5;
+    border-bottom: none;
+}
+
+.report-rows > div.subtotal dt,
+.report-rows > div.subtotal dd {
+    font-weight: 800;
+    color: var(--sunset-orange);
+}
+
+/* Category card uses two columns of rows on wide screens */
+.report-rows-two {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 24px;
+}
+
+.report-rows-two > div.subtotal {
+    grid-column: 1 / -1;
+}
+
+.report-bottom {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    margin-top: 14px;
+}
+
+.report-card-single {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+}
+
+.report-card-single h3 {
+    margin: 0;
+}
+
+.single-value {
+    font-size: 26px;
+    font-weight: 900;
+    color: var(--sunset-orange);
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+}
+
+.report-footnote {
+    margin-top: 18px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border-color);
+    text-align: right;
+    font-size: 11.5px;
+    color: var(--text-muted);
+}
+
+/* 7. DETAILED TABLE (PAGE 2) ------------------------------------------------- */
+.ledger-container {
+    background: var(--card-bg);
+    border-radius: 12px;
+    padding: 18px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
+    border: 1px solid var(--border-color);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.table-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.record-count-info {
+    font-size: 12.5px;
+    color: var(--text-muted);
+    font-weight: 600;
+}
+
 .table-wrapper {
     overflow-x: auto;
-    max-height: calc(100vh - 350px);
+    max-height: calc(100vh - 380px);
     border: 1px solid var(--border-color);
     border-radius: 8px;
     background: #fff;
@@ -317,19 +653,13 @@ body {
     background: #FFE3B3 !important;
 }
 
-/* ================= PAGINATION ================= */
+/* 8. PAGINATION -------------------------------------------------------------- */
 .pagination-wrapper {
     display: flex;
-    justify-content: space-between;
+    justify-content: flex-end;
     align-items: center;
     flex-wrap: wrap;
     gap: 12px;
-}
-
-.record-count-info {
-    font-size: 12.5px;
-    color: var(--text-muted);
-    font-weight: 600;
 }
 
 .pagination-container {
@@ -365,57 +695,7 @@ body {
     cursor: not-allowed;
 }
 
-/* ================= PRINT STYLESHEET ================= */
-@media print {
-    @page {
-        size: landscape;
-        margin: 10mm;
-    }
-
-    body {
-        background: #fff !important;
-        overflow: visible !important;
-    }
-
-    .sidebar,
-    .ledger-toolbar,
-    .pagination-wrapper,
-    .toggle-btn {
-        display: none !important;
-    }
-
-    #appLayout,
-    .main-content {
-        padding: 0 !important;
-        margin: 0 !important;
-        height: auto !important;
-        overflow: visible !important;
-        width: 100% !important;
-    }
-
-    .table-wrapper {
-        max-height: none !important;
-        overflow: visible !important;
-        border: none !important;
-    }
-
-    .data-table {
-        font-size: 9px !important;
-    }
-
-    .data-table th,
-    .data-table td {
-        padding: 3px 2px !important;
-    }
-}
-
-@media (max-width: 768px) {
-    .search-box {
-        width: 100%;
-    }
-}
-
-/* ================= LOGOUT CONFIRMATION MODAL ================= */
+/* 9. LOGOUT DIALOG ----------------------------------------------------------- */
 .logout-modal {
     position: fixed;
     inset: 0;
@@ -461,9 +741,8 @@ body {
     margin: 0 auto 16px;
 }
 
-.logout-modal-icon svg {
-    width: 24px;
-    height: 24px;
+.logout-modal-icon i {
+    font-size: 20px;
 }
 
 .logout-modal-content h3 {
@@ -512,11 +791,138 @@ body {
     color: #FFFFFF;
 }
 
-.btn-logout-confirm:hover {
+.btn-logout-confirm:hover:not(:disabled) {
     background: #B91C1C;
+}
+
+.btn-logout-confirm:disabled {
+    opacity: 0.7;
+    cursor: wait;
 }
 
 @keyframes fadeInModal {
     from { opacity: 0; }
-    to { opacity: 1; }
+    to   { opacity: 1; }
+}
+
+/* 10. PRINT ------------------------------------------------------------------ */
+@media print {
+    @page {
+        size: landscape;
+        margin: 10mm;
+    }
+
+    * {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+
+    html,
+    body {
+        background: #ffffff !important;
+        overflow: visible !important;
+        height: auto !important;
+    }
+
+    .sidebar,
+    .header,
+    .report-toolbar,
+    .pagination-wrapper,
+    .toggle-btn,
+    .logout-modal,
+    .report-tag {
+        display: none !important;
+    }
+
+    .app-layout,
+    .main-content {
+        display: block !important;
+        height: auto !important;
+        overflow: visible !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        width: 100% !important;
+    }
+
+    /* Print both pages: summary first, then the detailed table */
+    .report-view {
+        display: block !important;
+        break-after: page;
+        page-break-after: always;
+    }
+
+    .report-view:last-child {
+        break-after: auto;
+        page-break-after: auto;
+    }
+
+    .report-page {
+        box-shadow: none;
+        border: none;
+        border-radius: 0;
+        padding: 0;
+        max-width: none;
+    }
+
+    .report-hero,
+    .report-card,
+    .report-card-single {
+        break-inside: avoid;
+    }
+
+    .ledger-container {
+        border: none;
+        box-shadow: none;
+        padding: 0;
+    }
+
+    .table-wrapper {
+        max-height: none !important;
+        overflow: visible !important;
+        border: none !important;
+    }
+
+    .data-table {
+        font-size: 9px !important;
+    }
+
+    .data-table th,
+    .data-table td {
+        padding: 3px 2px !important;
+    }
+}
+
+/* 11. RESPONSIVE ------------------------------------------------------------- */
+@media (max-width: 1100px) {
+    .report-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .report-card.span-2 {
+        grid-column: span 2;
+    }
+}
+
+@media (max-width: 768px) {
+    .search-box {
+        width: 100%;
+    }
+
+    .report-page {
+        padding: 30px 18px 20px;
+    }
+
+    .report-grid,
+    .report-rows-two,
+    .report-bottom {
+        grid-template-columns: 1fr;
+    }
+
+    .report-card.span-2 {
+        grid-column: auto;
+    }
+
+    .hero-value {
+        font-size: 32px;
+    }
 }
