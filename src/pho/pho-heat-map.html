@@ -104,33 +104,78 @@
         <header class="header">
             <div class="header-text">
                 <h1>HEATMAPS</h1>
-                <p>Spatial distribution of animal bite cases and rabies deaths across Iloilo Province</p>
+                <p>Clustered or individual layer spatial view of incident locations, registered ABTC facilities, and suspicious animal behavior</p>
             </div>
         </header>
 
-        <!-- FILTERS -->
-        <section class="heatmap-toolbar" aria-label="Map filters">
+        <!-- FILTERS: TIMEFRAME, CALENDAR PERIOD PICKERS (A & B), LAYER & REGISTERED ABTCs -->
+        <section class="heatmap-toolbar" aria-label="Map filters and calendar comparison">
             <div class="toolbar-group">
-                <label for="yearFilter">Year</label>
+                <label for="yearFilter">Timeframe / Year</label>
                 <select id="yearFilter">
                     <option value="All">All Years</option>
                 </select>
             </div>
 
-            <div class="toolbar-group">
-                <label for="municipalityFilter">Municipality</label>
-                <select id="municipalityFilter">
-                    <option value="All">All Municipalities</option>
-                </select>
+            <!-- Calendar Picker A -->
+            <div class="toolbar-group calendar-picker-group">
+                <label for="calendarBtnA">Calendar A (Baseline)</label>
+                <div class="calendar-picker" id="calendarPickerA">
+                    <button type="button" class="calendar-trigger" id="calendarBtnA" data-slot="A" aria-expanded="false">
+                        <span class="calendar-trigger-text">
+                            <i class="fa-regular fa-calendar"></i>
+                            <span id="calendarLabelA">All Dates / Months</span>
+                        </span>
+                        <i class="fa-solid fa-chevron-down"></i>
+                    </button>
+                    <div class="calendar-popover" id="calendarPopoverA" hidden></div>
+                </div>
+            </div>
+
+            <!-- Calendar Picker B -->
+            <div class="toolbar-group calendar-picker-group">
+                <label for="calendarBtnB">Calendar B (Compare To)</label>
+                <div class="calendar-picker" id="calendarPickerB">
+                    <button type="button" class="calendar-trigger" id="calendarBtnB" data-slot="B" aria-expanded="false">
+                        <span class="calendar-trigger-text">
+                            <i class="fa-regular fa-calendar-check"></i>
+                            <span id="calendarLabelB">None (Single)</span>
+                        </span>
+                        <i class="fa-solid fa-chevron-down"></i>
+                    </button>
+                    <div class="calendar-popover" id="calendarPopoverB" hidden></div>
+                </div>
             </div>
 
             <div class="toolbar-group">
                 <label for="layerFilter">Heatmap Layer</label>
                 <select id="layerFilter">
+                    <option value="all">All Layers (Clustered)</option>
                     <option value="bite">Animal Bite Cases</option>
-                    <option value="human">Human Rabies Deaths</option>
-                    <option value="animal">Animal Rabies Deaths</option>
+                    <option value="facilities">Registered Facilities</option>
+                    <option value="sab">Suspicious Animal Behavior</option>
                 </select>
+            </div>
+
+            <div class="toolbar-group municipality-picker-group">
+                <label for="facilityDropdownBtn">Registered ABTCs (Compare)</label>
+                <div class="multi-select" id="facilityMultiSelect">
+                    <button type="button" class="multi-select-trigger" id="facilityDropdownBtn" aria-expanded="false">
+                        <span id="facilitySelectionLabel">All Registered ABTCs</span>
+                        <i class="fa-solid fa-chevron-down"></i>
+                    </button>
+                    <div class="multi-select-menu" id="facilityDropdownMenu" hidden>
+                        <div class="multi-select-search">
+                            <i class="fa-solid fa-magnifying-glass"></i>
+                            <input type="text" id="facilitySearchInput" placeholder="Search registered ABTC...">
+                        </div>
+                        <div class="multi-select-actions">
+                            <button type="button" id="selectAllFacilitiesBtn">All ABTCs</button>
+                            <button type="button" id="clearFacilitiesBtn">Clear</button>
+                        </div>
+                        <div class="multi-select-options" id="facilityCheckboxList"></div>
+                    </div>
+                </div>
             </div>
 
             <div class="toolbar-actions">
@@ -140,12 +185,21 @@
             </div>
         </section>
 
-        <!-- PHO STATISTICS -->
-        <section class="statistics-container" aria-label="Summary statistics">
+        <!-- HISTORICAL DATASET NOTICE BANNER (SHOWN ONLY WHEN "HISTORICAL" IS SELECTED) -->
+        <div class="historical-notice-bar" id="historicalNoticeBar" hidden>
+            <i class="fa-solid fa-clock-rotate-left"></i>
+            <span><strong>Historical Modeling View:</strong> Displaying imported provincial legacy summary data on the heatmap. Switch Timeframe to <strong>All Years</strong> or a specific year to view live registered ABTC facility records.</span>
+        </div>
+
+        <!-- ACTIVE ABTC COMPARISON CHIPS -->
+        <div class="selected-chips-bar" id="selectedFacilitiesBar" hidden></div>
+
+        <!-- PHO STATISTICS (Human Population, Prevalence Rate, Calendar Comparison Delta) -->
+        <section class="statistics-container statistics-three" aria-label="Summary statistics">
             <article class="stat-card">
                 <div class="stat-icon icon-blue"><i class="fa-solid fa-users"></i></div>
                 <div class="stat-body">
-                    <small>Human Population</small>
+                    <small id="populationCardLabel">Human Population</small>
                     <h2 id="humanPopulation">0</h2>
                 </div>
             </article>
@@ -157,17 +211,10 @@
                 </div>
             </article>
             <article class="stat-card">
-                <div class="stat-icon icon-amber"><i class="fa-solid fa-paw"></i></div>
+                <div class="stat-icon icon-amber"><i class="fa-solid fa-arrows-left-right"></i></div>
                 <div class="stat-body">
-                    <small>Incidents Rate (New Cases %)</small>
-                    <h2 id="incidentsRate">0.00%</h2>
-                </div>
-            </article>
-            <article class="stat-card">
-                <div class="stat-icon icon-red"><i class="fa-solid fa-skull-crossbones"></i></div>
-                <div class="stat-body">
-                    <small>Mortality Rate (%)</small>
-                    <h2 id="mortalityRate">0.00%</h2>
+                    <small id="momDeltaLabel">Period Comparison</small>
+                    <h2 id="momDeltaValue">Pick A &amp; B</h2>
                 </div>
             </article>
         </section>
@@ -189,7 +236,7 @@
                 <div class="map-state" id="mapLoading" hidden>
                     <div class="map-state-card">
                         <i class="fa-solid fa-spinner fa-spin"></i>
-                        <span>Loading case data...</span>
+                        <span>Loading spatial &amp; case data...</span>
                     </div>
                 </div>
 
@@ -200,18 +247,44 @@
                     </div>
                 </div>
 
-                <div class="heatmap-overlay">
-                    <h3>Heatmap Legend</h3>
-                    <div class="legend-item" data-legend="bite"><span class="legend-box bite-color"></span>Animal Bite Cases</div>
-                    <div class="legend-item" data-legend="human"><span class="legend-box human-color"></span>Human Rabies Deaths</div>
-                    <div class="legend-item" data-legend="animal"><span class="legend-box animal-color"></span>Animal Rabies Deaths</div>
+                <div class="heatmap-overlay" id="heatmapLegend">
+                    <h3>Heatmap Legend (Click to Isolate)</h3>
+                    <button type="button" class="legend-item is-active" data-legend="bite" title="View Animal Bite Cases layer">
+                        <span class="legend-left">
+                            <span class="legend-box bite-color"></span>
+                            <span>Animal Bite Cases</span>
+                        </span>
+                        <span class="legend-count" id="legendBiteCount">0</span>
+                    </button>
+                    <button type="button" class="legend-item is-active" data-legend="facilities" title="View Registered Facilities layer">
+                        <span class="legend-left">
+                            <span class="legend-pin-badge"><i class="fa-solid fa-hospital"></i></span>
+                            <span>Registered Facilities</span>
+                        </span>
+                        <span class="legend-count" id="legendFacilityCount">0</span>
+                    </button>
+                    <button type="button" class="legend-item is-active" data-legend="sab" title="View Suspicious Animal Behavior layer">
+                        <span class="legend-left">
+                            <span class="legend-box sab-color"></span>
+                            <span>Suspicious Animal Behavior</span>
+                        </span>
+                        <span class="legend-count" id="legendSabCount">0</span>
+                    </button>
                 </div>
             </div>
 
             <aside class="side-panel">
-                <h3>Top Municipalities</h3>
-                <p class="panel-caption">Ranked by animal bite cases for the current selection</p>
-                <div id="topMunicipalities"></div>
+                <div class="panel-section">
+                    <h3>Registered ABTC Facilities</h3>
+                    <p class="panel-caption" id="rankingCaption">Registered patient volume per ABTC facility</p>
+                    <div id="topFacilitiesList"></div>
+                </div>
+
+                <div class="panel-section mom-comparison-section">
+                    <h3 id="periodPanelTitle">Calendar Comparison</h3>
+                    <p class="panel-caption" id="momCaption">Open Calendar A or B to pick a month or specific date</p>
+                    <div id="momComparisonList"></div>
+                </div>
             </aside>
         </section>
     </main>

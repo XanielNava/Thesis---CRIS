@@ -1,10 +1,10 @@
 /* ==========================================================================
    PHO HEATMAPS — stylesheet
    Sidebar styles come from sidebar-master.css (loaded before this file).
-   Sections: 1 Tokens, 2 Base, 3 Layout, 4 Header, 5 Toolbar, 6 Stat cards,
-             7 Map workspace, 8 Map overlays, 9 Map markers (fixed size),
-             10 Side panel, 11 Leaflet, 12 Buttons, 13 Logout dialog,
-             14 Responsive
+   Sections: 1 Tokens, 2 Base, 3 Layout, 4 Header, 5 Toolbar, Calendar Popover
+             & Multi-Select, 6 Stat cards, 7 Map workspace, 8 Map overlays &
+             Interactive Legend, 9 Map markers & ABTC Pins, 10 Side panel,
+             11 Leaflet, 12 Buttons, 13 Logout dialog, 14 Responsive
    ========================================================================== */
 
 /* 1. TOKENS ------------------------------------------------------------------ */
@@ -87,7 +87,7 @@ body {
     margin-top: 4px;
 }
 
-/* 5. TOOLBAR ----------------------------------------------------------------- */
+/* 5. TOOLBAR, CALENDAR PICKER & MULTI-SELECT CHECKBOXES -------------------- */
 .heatmap-toolbar {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -96,7 +96,7 @@ body {
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
     display: flex;
     flex-wrap: wrap;
-    gap: 18px;
+    gap: 14px;
     align-items: flex-end;
 }
 
@@ -105,7 +105,7 @@ body {
     flex-direction: column;
     gap: 6px;
     flex: 1;
-    min-width: 200px;
+    min-width: 155px;
 }
 
 .toolbar-group label {
@@ -117,15 +117,16 @@ body {
 }
 
 .toolbar-group select {
-    padding: 9px 14px;
+    padding: 9px 12px;
     border: 1px solid var(--border);
     border-radius: 8px;
     background: #ffffff;
     width: 100%;
-    font-size: 14px;
+    font-size: 13.5px;
     color: var(--text-dark);
     cursor: pointer;
     transition: var(--transition);
+    height: 39px;
 }
 
 .toolbar-group select:hover {
@@ -143,11 +144,443 @@ body {
     align-items: flex-end;
 }
 
+/* Calendar Popover Picker */
+.calendar-picker-group,
+.municipality-picker-group {
+    position: relative;
+    min-width: 205px;
+}
+
+.calendar-picker,
+.multi-select {
+    position: relative;
+    width: 100%;
+}
+
+.calendar-trigger,
+.multi-select-trigger {
+    width: 100%;
+    height: 39px;
+    padding: 9px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: #ffffff;
+    color: var(--text-dark);
+    font-size: 13px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+    transition: var(--transition);
+}
+
+.calendar-trigger-text {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+}
+
+.calendar-trigger-text i {
+    color: var(--sunset-orange);
+    flex-shrink: 0;
+}
+
+.calendar-trigger span:last-of-type,
+.multi-select-trigger span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.calendar-trigger:hover,
+.calendar-trigger[aria-expanded="true"],
+.multi-select-trigger:hover,
+.multi-select-trigger[aria-expanded="true"] {
+    border-color: var(--sunset-orange);
+    box-shadow: 0 0 0 3px rgba(234, 97, 19, 0.12);
+}
+
+.calendar-popover {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 1250;
+    width: 284px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.18);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.cal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.cal-month-title {
+    font-size: 13.5px;
+    font-weight: 800;
+    color: var(--navy);
+}
+
+.cal-nav-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: #fffaf0;
+    color: var(--text-dark);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 12px;
+    transition: var(--transition);
+}
+
+.cal-nav-btn:hover {
+    background: var(--sunset-orange);
+    border-color: var(--sunset-orange);
+    color: #ffffff;
+}
+
+.cal-select-month-btn {
+    width: 100%;
+    padding: 6px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--sunset-orange);
+    background: #fff7ec;
+    color: var(--sunset-orange);
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: var(--transition);
+}
+
+.cal-select-month-btn:hover,
+.cal-select-month-btn.is-active {
+    background: var(--sunset-orange);
+    color: #ffffff;
+}
+
+.cal-weekdays {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    text-align: center;
+    font-size: 10.5px;
+    font-weight: 800;
+    color: var(--text-muted);
+    text-transform: uppercase;
+}
+
+.cal-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 3px;
+}
+
+.cal-day-btn {
+    height: 32px;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text-dark);
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    position: relative;
+    transition: var(--transition);
+}
+
+.cal-day-btn:hover:not(:disabled) {
+    background: #fff7ec;
+    color: var(--sunset-orange);
+}
+
+.cal-day-btn.is-muted {
+    color: #b8a391;
+    font-weight: 500;
+}
+
+.cal-day-btn.has-data::after {
+    content: '';
+    position: absolute;
+    bottom: 3px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--sunset-gold);
+}
+
+.cal-day-btn.is-selected {
+    background: var(--sunset-orange);
+    color: #ffffff;
+}
+
+.cal-day-btn.is-selected::after {
+    background: #ffffff;
+}
+
+.cal-footer {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 6px;
+    border-top: 1px solid #f6ead4;
+}
+
+.cal-footer button {
+    flex: 1;
+    padding: 5px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: #f8fafc;
+    color: var(--text-dark);
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.cal-footer button:hover {
+    border-color: var(--sunset-orange);
+    color: var(--sunset-orange);
+}
+
+/* Multi-select ABTC dropdown */
+.multi-select-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 1200;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.16);
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 310px;
+    max-width: 360px;
+}
+
+.multi-select-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: #fffaf0;
+}
+
+.multi-select-search i {
+    color: var(--text-muted);
+    font-size: 12px;
+}
+
+.multi-select-search input {
+    border: none;
+    background: transparent;
+    width: 100%;
+    font-size: 13px;
+    color: var(--text-dark);
+    outline: none;
+}
+
+.multi-select-actions {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.multi-select-actions button {
+    flex: 1;
+    padding: 5px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: #fff7ec;
+    color: var(--sunset-orange);
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: var(--transition);
+}
+
+.multi-select-actions button:hover {
+    background: var(--sunset-orange);
+    color: #ffffff;
+}
+
+.multi-select-options {
+    max-height: 240px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.multi-select-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 8px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-dark);
+    cursor: pointer;
+}
+
+.multi-select-option:hover {
+    background: #fff7ec;
+}
+
+.multi-select-option-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+}
+
+.multi-select-option input[type="checkbox"] {
+    accent-color: var(--sunset-orange);
+    width: 15px;
+    height: 15px;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.abtc-option-info {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.abtc-option-name {
+    font-weight: 700;
+    color: var(--text-dark);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.abtc-option-mun {
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+.abtc-option-count {
+    font-size: 11px;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--sunset-cream);
+    color: var(--sunset-orange);
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.multi-select-empty {
+    padding: 12px;
+    text-align: center;
+    font-size: 12.5px;
+    color: var(--text-muted);
+}
+
+/* Historical modeling notice banner */
+.historical-notice-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 16px;
+    border-radius: 10px;
+    background: #fef3c7;
+    border: 1px solid #fcd34d;
+    border-left: 4px solid #d97706;
+    color: #78350f;
+    font-size: 13px;
+}
+
+.historical-notice-bar i {
+    color: #d97706;
+    font-size: 15px;
+}
+
+/* Selected ABTC chips bar */
+.selected-chips-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+}
+
+.chips-prefix {
+    font-size: 12px;
+    font-weight: 800;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+
+.mun-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--sunset-cream);
+    color: var(--text-dark);
+    font-size: 12.5px;
+    font-weight: 700;
+}
+
+.mun-chip-remove {
+    border: none;
+    background: transparent;
+    color: var(--sunset-orange);
+    font-size: 15px;
+    font-weight: 900;
+    cursor: pointer;
+    line-height: 1;
+}
+
+.mun-chip-clear-all {
+    margin-left: auto;
+    border: none;
+    background: transparent;
+    color: var(--sunset-orange);
+    font-size: 12px;
+    font-weight: 800;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
 /* 6. STAT CARDS -------------------------------------------------------------- */
 .statistics-container {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 16px;
+}
+
+.statistics-three {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .stat-card {
@@ -197,7 +630,7 @@ body {
 }
 
 .stat-card h2 {
-    font-size: 26px;
+    font-size: 24px;
     font-weight: 900;
     color: var(--text-dark);
     line-height: 1.1;
@@ -207,7 +640,7 @@ body {
 /* 7. MAP WORKSPACE ----------------------------------------------------------- */
 .dashboard-map {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 300px;
+    grid-template-columns: minmax(0, 1fr) 340px;
     gap: 20px;
     height: clamp(480px, 64vh, 680px);
     flex-shrink: 0;
@@ -229,7 +662,7 @@ body {
     background: #0f172a;
 }
 
-/* 8. MAP OVERLAYS ------------------------------------------------------------ */
+/* 8. MAP OVERLAYS & INTERACTIVE LEGEND --------------------------------------- */
 .basemap-switcher {
     position: absolute;
     top: 12px;
@@ -309,14 +742,18 @@ body {
     bottom: 14px;
     left: 14px;
     z-index: 1000;
-    max-width: 210px;
+    min-width: 245px;
+    max-width: 275px;
     padding: 12px 14px;
-    background: rgba(255, 255, 255, 0.94);
-    backdrop-filter: blur(4px);
-    border: 1px solid rgba(0, 0, 0, 0.06);
-    border-radius: 10px;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15);
-    pointer-events: none;
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(6px);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    border-radius: 12px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+    pointer-events: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
 }
 
 .heatmap-overlay h3 {
@@ -325,93 +762,122 @@ body {
     text-transform: uppercase;
     letter-spacing: 0.5px;
     color: var(--text-muted);
-    margin-bottom: 8px;
+    margin-bottom: 4px;
 }
 
 .legend-item {
+    width: 100%;
+    border: none;
+    background: transparent;
+    padding: 5px 6px;
+    border-radius: 7px;
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 8px;
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 600;
-    color: #4b3320;
-    margin-bottom: 5px;
-    opacity: 0.55;
-    transition: opacity 0.2s ease;
+    color: #5c4330;
+    opacity: 0.65;
+    cursor: pointer;
+    text-align: left;
+    transition: all 0.2s ease;
 }
 
-.legend-item:last-child {
-    margin-bottom: 0;
+.legend-item:hover {
+    background: #fff7ec;
+    opacity: 0.95;
+}
+
+.legend-item.is-active,
+.legend-item.is-pin-on {
+    opacity: 1;
+    color: var(--text-dark);
+    font-weight: 700;
 }
 
 .legend-item.is-active {
-    opacity: 1;
-    color: var(--text-dark);
+    background: #fff7ec;
+}
+
+.legend-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
 }
 
 .legend-box {
-    width: 9px;
-    height: 9px;
+    width: 10px;
+    height: 10px;
     border-radius: 50%;
     display: inline-block;
     flex-shrink: 0;
 }
 
-.bite-color   { background-color: #EA6113; }
-.human-color  { background-color: #C62828; }
-.animal-color { background-color: #1565C0; }
+.legend-pin-badge {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #0d9488;
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 8px;
+    flex-shrink: 0;
+}
 
-/* 9. MAP MARKERS (fixed pixel size: identical at every zoom level) ----------- */
-.hm-icon {
+.legend-count {
+    font-size: 11px;
+    font-weight: 800;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: #f3e8d6;
+    color: var(--text-dark);
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+}
+
+.bite-color       { background-color: #EA6113; }
+.facilities-color { background-color: #0d9488; }
+.sab-color        { background-color: #7e22ce; }
+
+/* 9. REGISTERED ABTC FACILITY MAP PINS --------------------------------------- */
+.abtc-pin-wrapper {
     background: none;
     border: none;
 }
 
-.hm-glow {
-    display: block;
-    width: var(--glow-size);
-    height: var(--glow-size);
+.abtc-pin-marker {
+    width: 28px;
+    height: 28px;
     border-radius: 50%;
-    background: radial-gradient(circle, var(--glow-color) 0%, transparent 70%);
-    opacity: var(--glow-alpha);
-    pointer-events: none;
-}
-
-.hm-bubble {
+    background: #0d9488;
+    color: #ffffff;
+    border: 2.5px solid #ffffff;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.38);
     display: flex;
     align-items: center;
     justify-content: center;
-    width: var(--bubble-size);
-    height: var(--bubble-size);
-    border-radius: 50%;
-    background: var(--bubble-color);
-    color: #ffffff;
-    border: 2px solid #ffffff;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
-    font-size: 11px;
-    font-weight: 800;
-    line-height: 1;
-    white-space: nowrap;
+    font-size: 12px;
     cursor: pointer;
     transition: transform 0.15s ease;
 }
 
-.hm-bubble:hover {
-    transform: scale(1.12);
+.abtc-pin-marker:hover {
+    transform: scale(1.16);
+    background: #0f766e;
 }
 
-.hm-dot {
-    display: block;
-    width: 8px;
-    height: 8px;
-    margin: 2px;
-    border-radius: 50%;
-    background: var(--navy);
-    border: 2px solid #ffffff;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+.abtc-pin-marker.is-selected-abtc {
+    background: var(--sunset-orange);
+    width: 32px;
+    height: 32px;
+    font-size: 13px;
 }
 
-/* 10. SIDE PANEL ------------------------------------------------------------- */
+/* 10. SIDE PANEL & PERIOD COMPARISON ----------------------------------------- */
 .side-panel {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -420,15 +886,21 @@ body {
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 14px;
     overflow-y: auto;
 }
 
+.panel-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
 .side-panel h3 {
-    font-size: 17px;
+    font-size: 16.5px;
     font-weight: 800;
     color: var(--navy);
-    padding-bottom: 10px;
+    padding-bottom: 8px;
     border-bottom: 2px solid #f6ead4;
 }
 
@@ -440,31 +912,36 @@ body {
 .top-item {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 11px 12px;
+    gap: 10px;
+    padding: 10px 12px;
     border-radius: 10px;
     background: #fff7ec;
     border: 1px solid #fde9cc;
 }
 
 .top-item .rank {
-    width: 26px;
-    height: 26px;
+    width: 24px;
+    height: 24px;
     border-radius: 50%;
     background: var(--sunset-orange);
     color: #ffffff;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 800;
     flex-shrink: 0;
 }
 
-.top-item .name {
+.top-item-info {
     flex: 1;
     min-width: 0;
-    font-size: 13.5px;
+    display: flex;
+    flex-direction: column;
+}
+
+.top-item .name {
+    font-size: 13px;
     font-weight: 700;
     color: var(--text-dark);
     overflow: hidden;
@@ -472,17 +949,167 @@ body {
     white-space: nowrap;
 }
 
+.top-item .sub-mun {
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+.top-item .count-wrap {
+    text-align: right;
+    flex-shrink: 0;
+}
+
 .top-item .count {
-    font-size: 14px;
+    display: block;
+    font-size: 13.5px;
     font-weight: 900;
     color: var(--sunset-orange);
     white-space: nowrap;
 }
 
+.top-item .count-label {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--text-muted);
+    text-transform: uppercase;
+}
+
 .panel-empty {
     font-size: 13px;
     color: var(--text-muted);
-    padding: 12px 0;
+    padding: 8px 0;
+}
+
+.mom-comparison-section {
+    margin-top: 4px;
+    padding-top: 12px;
+    border-top: 2px solid #f6ead4;
+}
+
+.mom-compare-pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+.mom-month-box {
+    background: #fff7ec;
+    border: 1px solid #fde9cc;
+    border-radius: 8px;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.mom-month-box.is-highlight {
+    background: var(--sunset-cream);
+    border-color: var(--sunset-orange);
+}
+
+.mom-month-box small {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mom-month-box strong {
+    font-size: 16px;
+    font-weight: 900;
+    color: var(--text-dark);
+}
+
+.mom-delta-banner {
+    text-align: center;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: #fffaf0;
+    border: 1px solid var(--border);
+    font-size: 12.5px;
+    font-weight: 800;
+    color: var(--sunset-orange);
+}
+
+.mom-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: #fffaf0;
+    border: 1px solid #f6ead4;
+    font-size: 12.5px;
+}
+
+.mom-month-name {
+    font-weight: 700;
+    color: var(--text-dark);
+}
+
+.mom-month-val {
+    font-weight: 900;
+    color: var(--text-dark);
+}
+
+.mom-delta-pill {
+    font-size: 11px;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 999px;
+    white-space: nowrap;
+}
+
+.mom-delta-pill.is-up {
+    background: #fee2e2;
+    color: #b91c1c;
+}
+
+.mom-delta-pill.is-down {
+    background: #dcfce7;
+    color: #15803d;
+}
+
+.mom-delta-pill.is-flat {
+    background: #f1f5f9;
+    color: #475569;
+}
+
+.mom-mun-breakdown {
+    margin-top: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.mom-mun-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 6px 9px;
+    border-radius: 7px;
+    background: #ffffff;
+    border: 1px solid #f0ddb8;
+    font-size: 12px;
+}
+
+.mom-mun-name {
+    font-weight: 700;
+    color: var(--text-dark);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+}
+
+.mom-mun-vals {
+    font-weight: 800;
+    color: var(--text-muted);
+    white-space: nowrap;
 }
 
 /* 11. LEAFLET OVERRIDES ------------------------------------------------------ */
@@ -526,16 +1153,22 @@ body {
 
 .heat-popup .leaflet-popup-content {
     margin: 12px 14px;
-    min-width: 220px;
+    min-width: 230px;
 }
 
 .popup-title {
     font-size: 14px;
     font-weight: 800;
     color: var(--text-dark);
-    margin-bottom: 8px;
+    margin-bottom: 6px;
     padding-bottom: 6px;
     border-bottom: 2px solid #f6ead4;
+}
+
+.popup-sub {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    margin-bottom: 8px;
 }
 
 .popup-table {
@@ -589,6 +1222,7 @@ body {
     cursor: pointer;
     transition: var(--transition);
     white-space: nowrap;
+    height: 39px;
 }
 
 .btn-reset:hover {
@@ -708,7 +1342,8 @@ body {
 
 /* 14. RESPONSIVE ------------------------------------------------------------- */
 @media (max-width: 1280px) {
-    .statistics-container {
+    .statistics-container,
+    .statistics-three {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
@@ -753,7 +1388,8 @@ body {
 }
 
 @media (max-width: 600px) {
-    .statistics-container {
+    .statistics-container,
+    .statistics-three {
         grid-template-columns: 1fr;
     }
 
@@ -763,7 +1399,7 @@ body {
     }
 
     .heatmap-overlay {
-        max-width: 170px;
+        max-width: 225px;
         bottom: 10px;
         left: 10px;
     }

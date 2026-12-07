@@ -1,15 +1,9 @@
-/* ==========================================================================
-   CRIS PHO MODULE — HEATMAP UI CONTROLLER (pho-heatmap-ui.js)
-   Handles the Leaflet map and basemap switcher, clustered geospatial density
-   heatmap, location popups, KPI cards, Top Municipalities panel, filters,
-   and logout dialog.
-   ========================================================================== */
-
 import {
-    loadSpatialCoordinatesMap,
+    loadSpatialAndRegisteredAbtcs,
     fetchHeatmapPopulationData,
-    fetchLegacyHeatmapRows,
+    fetchHistoricalHeatmapRows,
     subscribeToLiveHeatmapCases,
+    subscribeToSabReports,
     signOutPhoHeatmap
 } from '../db/pho-heatmap-db.js';
 
@@ -27,18 +21,21 @@ HTMLCanvasElement.prototype.getContext = function (type, attributes) {
 
 const MAP_CENTER = [10.90, 122.60];
 const MAP_ZOOM = 9;
-const FALLBACK_POPULATION = 2082616;
-const TOP_MUNICIPALITY_COUNT = 5;
-
-// Prevalence per 1.5 million population; Incidence & Mortality as percentages
 const PREVALENCE_BASE = 1500000;
-const PERCENTAGE_BASE = 100;
 
-// Heat blob radius, cluster spread, and invisible click area
-const HEAT_RADIUS_PX = 30;
+const HEAT_RADIUS_PX = 28;
 const HIT_RADIUS_PX = 14;
-const MIN_WEIGHT = 0.2;
-const CLUSTER_SPREAD_DEG = 0.018;
+const MIN_WEIGHT = 0.25;
+
+const MONTH_LONG = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December'
+];
+
+const MONTH_SHORT = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+];
 
 const BASEMAPS = {
     satellite: {
@@ -54,33 +51,33 @@ const BASEMAPS = {
     }
 };
 
-// Colour stops from low (edge) to high (core), per layer
 const PALETTES = {
     bite: [
         [0.0, '#FFF3B0'],
-        [0.25, '#FFC857'],
-        [0.5, '#FB8C2A'],
-        [0.75, '#E8431A'],
+        [0.3, '#FFC857'],
+        [0.6, '#FB8C2A'],
+        [0.85, '#E8431A'],
         [1.0, '#B01010']
     ],
-    human: [
-        [0.0, '#FDE2E4'],
-        [0.3, '#F28B9B'],
-        [0.6, '#D62828'],
-        [1.0, '#5C0A12']
+    facilities: [
+        [0.0, '#CCFBF1'],
+        [0.45, '#34D399'],
+        [0.8, '#059669'],
+        [1.0, '#065F46']
     ],
-    animal: [
-        [0.0, '#DCEBFF'],
-        [0.3, '#7FB3F0'],
-        [0.6, '#1565C0'],
-        [1.0, '#0A2463']
+    sab: [
+        [0.0, '#F3E8FF'],
+        [0.35, '#C084FC'],
+        [0.7, '#7E22CE'],
+        [1.0, '#3B0764']
     ]
 };
 
 const LEGEND_COLORS = {
+    all: '#7E22CE',
     bite: '#EA6113',
-    human: '#C62828',
-    animal: '#1565C0'
+    facilities: '#059669',
+    sab: '#7E22CE'
 };
 
 /* ==========================================================================
@@ -90,21 +87,45 @@ const LEGEND_COLORS = {
 let map = null;
 let basemapLayer = null;
 let labelLayer = null;
-let legacyRows = [];
-let liveRows = [];
-let combinedData = [];
+let historicalRows = [];
+let liveBiteRows = [];
+let sabReportRows = [];
+let registeredFacilities = [];
 let totalHumanPopulation = 0;
 let municipalityPopulations = {};
-let heatLayer = null;
+
+let activeHeatLayers = [];
 let markerLayer = null;
+let facilityPinsLayer = null;
+
 let yearFilter = null;
-let municipalityFilter = null;
 let layerFilter = null;
 let populationCard = null;
+let selectedFacilityIds = new Set();
+
+const now = new Date();
+const calendarState = {
+    A: {
+        type: 'none',
+        monthKey: null,
+        dateStr: null,
+        viewYear: now.getFullYear(),
+        viewMonth: now.getMonth()
+    },
+    B: {
+        type: 'none',
+        monthKey: null,
+        dateStr: null,
+        viewYear: now.getFullYear(),
+        viewMonth: now.getMonth()
+    }
+};
+
 let redrawTimeout = null;
 let casesLoaded = false;
 let loadFailed = false;
-let unsubscribeLive = null;
+let unsubscribeBites = null;
+let unsubscribeSab = null;
 
 /* ==========================================================================
    3. HELPERS
@@ -123,20 +144,26 @@ const esc = (value) =>
 
 const num = (value) => Number(value) || 0;
 
+const normStr = (value) => String(value ?? '').trim().toLowerCase();
+
 const isValidCoord = (lat, lng) =>
     Number.isFinite(lat) && Number.isFinite(lng) && lat !== 0 && lng !== 0;
 
 const prevalencePer1500k = (count, population) =>
     population > 0 ? (count / population) * PREVALENCE_BASE : 0;
 
-const ratePercentage = (count, population) =>
-    population > 0 ? (count / population) * PERCENTAGE_BASE : 0;
-
 const formatNumber = (value) =>
     value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-const formatPercentage = (value) =>
-    `${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
+function formatDelta(currentVal, baseVal) {
+    const diff = currentVal - baseVal;
+    const sign = diff > 0 ? '+' : '';
+    if (baseVal === 0) {
+        return diff === 0 ? '0 (0.0%)' : `${sign}${diff.toLocaleString()} (New)`;
+    }
+    const pct = ((diff / baseVal) * 100).toFixed(1);
+    return `${sign}${diff.toLocaleString()} (${sign}${pct}%)`;
+}
 
 function setText(id, value) {
     const el = $(id);
@@ -149,13 +176,67 @@ function setHidden(id, hidden) {
 }
 
 function currentLayer() {
-    return layerFilter ? layerFilter.value : 'bite';
+    return layerFilter ? layerFilter.value : 'all';
 }
 
-function metricValue(row, layer) {
-    if (layer === 'human') return num(row['Human Rabies Deaths']);
-    if (layer === 'animal') return num(row['Animal Rabies Deaths']);
-    return num(row['Animal Bite Cases']);
+function currentTimeframe() {
+    return yearFilter ? yearFilter.value : 'All';
+}
+
+function isHistoricalMode() {
+    return currentTimeframe() === 'Historical';
+}
+
+function rowLayerType(row) {
+    if (row._layerType) return row._layerType;
+    if (row.isFacilityRow) return 'facilities';
+    if (row.sabCount !== undefined) return 'sab';
+    return 'bite';
+}
+
+function metricValue(row) {
+    const type = rowLayerType(row);
+    if (type === 'sab') return num(row.sabCount);
+    if (type === 'bite') return num(row['Animal Bite Cases']);
+    if (type === 'facilities') return 1;
+    return 0;
+}
+
+function formatMonthKeyLabel(monthKey) {
+    if (!monthKey) return '';
+    const [y, m] = monthKey.split('-').map(Number);
+    return `${MONTH_SHORT[m - 1] || m} ${y}`;
+}
+
+function formatCalendarSelectionShort(slot) {
+    const st = calendarState[slot];
+    if (!st || st.type === 'none') {
+        return slot === 'A' ? 'All Dates / Months' : 'None (Single)';
+    }
+    if (st.type === 'date' && st.dateStr) {
+        return st.dateStr;
+    }
+    if (st.type === 'month' && st.monthKey) {
+        return `${formatMonthKeyLabel(st.monthKey)} (Month)`;
+    }
+    return slot === 'A' ? 'All Dates / Months' : 'None (Single)';
+}
+
+function rowMatchesSelection(row, sel) {
+    if (!sel || sel.type === 'none') return true;
+    if (rowLayerType(row) === 'facilities') return true;
+
+    if (sel.type === 'date' && sel.dateStr) {
+        return row.DateStr === sel.dateStr;
+    }
+    if (sel.type === 'month' && sel.monthKey) {
+        if (row.DateStr) {
+            return row.DateStr.startsWith(sel.monthKey);
+        }
+        const [, mStr] = sel.monthKey.split('-');
+        return row.Month !== null && row.Month !== undefined && Number(row.Month) === Number(mStr) - 1;
+    }
+    return true;
 }
 
 /* ==========================================================================
@@ -173,7 +254,6 @@ function buildPaletteLut(stops) {
 
     for (let i = 0; i < 256; i++) {
         const t = i / 255;
-
         let j = 0;
         while (j < parsed.length - 2 && t > parsed[j + 1][0]) j++;
 
@@ -181,7 +261,7 @@ function buildPaletteLut(stops) {
         const [p1, c1] = parsed[j + 1];
         const k = p1 === p0 ? 0 : Math.min(1, Math.max(0, (t - p0) / (p1 - p0)));
         const rgb = c0.map((v, idx) => Math.round(v + (c1[idx] - v) * k));
-        const alpha = Math.round(255 * Math.min(1, 0.4 + 0.6 * t));
+        const alpha = Math.round(255 * Math.min(1, 0.35 + 0.65 * t));
 
         lut[i] = [rgb[0], rgb[1], rgb[2], alpha];
     }
@@ -196,7 +276,7 @@ function buildBlobStamp(radius) {
 
     const gradient = ctx.createRadialGradient(radius, radius, 0, radius, radius, radius);
     gradient.addColorStop(0, 'rgba(0,0,0,1)');
-    gradient.addColorStop(0.5, 'rgba(0,0,0,0.5)');
+    gradient.addColorStop(0.5, 'rgba(0,0,0,0.45)');
     gradient.addColorStop(1, 'rgba(0,0,0,0)');
 
     ctx.fillStyle = gradient;
@@ -233,14 +313,11 @@ const HeatCanvasLayer = L.Layer.extend({
 
     _reset() {
         if (!this._map || !this._canvas) return;
-
         const size = this._map.getSize();
         this._canvas.width = size.x;
         this._canvas.height = size.y;
-
         const topLeft = this._map.containerPointToLayerPoint([0, 0]);
         L.DomUtil.setPosition(this._canvas, topLeft);
-
         this._redraw();
     },
 
@@ -263,13 +340,11 @@ const HeatCanvasLayer = L.Layer.extend({
         this._points.forEach((p) => {
             const pt = this._map.latLngToContainerPoint([p.lat, p.lng]);
             if (pt.x < -R || pt.y < -R || pt.x > canvas.width + R || pt.y > canvas.height + R) return;
-
             aCtx.globalAlpha = p.w;
             aCtx.drawImage(this._stamp, pt.x - R, pt.y - R);
         });
 
         aCtx.globalAlpha = 1;
-
         const image = aCtx.getImageData(0, 0, acc.width, acc.height);
         const data = image.data;
         const lut = this._lut;
@@ -308,6 +383,8 @@ function initializeMap() {
     labelPane.style.pointerEvents = 'none';
 
     markerLayer = L.layerGroup().addTo(map);
+    facilityPinsLayer = L.layerGroup().addTo(map);
+
     map.setView(MAP_CENTER, MAP_ZOOM);
     setBasemap('satellite');
     setTimeout(() => {
@@ -345,6 +422,7 @@ function setBasemap(key) {
 function fitToData() {
     if (!map) return;
     const points = getFilteredData()
+        .filter((row) => metricValue(row) > 0)
         .map((row) => [Number(row.Latitude), Number(row.Longitude)])
         .filter(([lat, lng]) => isValidCoord(lat, lng));
 
@@ -356,190 +434,721 @@ function fitToData() {
 }
 
 /* ==========================================================================
-   6. DATA MERGING & FILTERS
+   6. TIMEFRAME, CALENDAR PICKERS & REGISTERED ABTC CHECKBOXES
    ========================================================================== */
 
-function mergeHeatmapDatasets() {
-    const mergedMap = new Map();
+function populateTimeframeOptions() {
+    if (!yearFilter) return;
+    const prevVal = yearFilter.value || 'All';
 
-    [...legacyRows, ...liveRows].forEach((row) => {
-        const key = `${row.Year}__${String(row.Municipality || '').trim().toLowerCase()}`;
-        if (!mergedMap.has(key)) {
-            mergedMap.set(key, { ...row });
-        } else {
-            const existing = mergedMap.get(key);
-            existing['Animal Bite Cases'] += num(row['Animal Bite Cases']);
-            existing['Human Rabies Deaths'] += num(row['Human Rabies Deaths']);
-            existing['Animal Rabies Deaths'] += num(row['Animal Rabies Deaths']);
-        }
+    const activeYears = [
+        ...new Set(
+            [...liveBiteRows, ...sabReportRows]
+                .map((r) => Number(r.Year))
+                .filter((y) => Number.isFinite(y) && y > 0)
+        )
+    ].sort((a, b) => b - a);
+
+    yearFilter.innerHTML = '<option value="All">All Years</option>';
+
+    activeYears.forEach((yr) => {
+        const opt = document.createElement('option');
+        opt.value = String(yr);
+        opt.textContent = String(yr);
+        yearFilter.appendChild(opt);
     });
 
-    combinedData = Array.from(mergedMap.values());
-    populateFilters();
-    refreshMap();
-}
-
-function populateFilters() {
-    const prevYear = yearFilter ? yearFilter.value : 'All';
-    const prevMun = municipalityFilter ? municipalityFilter.value : 'All';
-
-    if (yearFilter) {
-        const years = [...new Set(combinedData.map((item) => item.Year))].sort((a, b) => b - a);
-        yearFilter.innerHTML = '<option value="All">All Years</option>';
-        years.forEach((year) => {
-            const option = document.createElement('option');
-            option.value = String(year);
-            option.textContent = String(year);
-            yearFilter.appendChild(option);
-        });
-        if (prevYear !== 'All' && years.map(String).includes(prevYear)) {
-            yearFilter.value = prevYear;
-        }
+    if (historicalRows.length > 0) {
+        const histOpt = document.createElement('option');
+        histOpt.value = 'Historical';
+        histOpt.textContent = 'Historical (Legacy Data)';
+        yearFilter.appendChild(histOpt);
     }
 
-    if (municipalityFilter) {
-        const municipalities = [...new Set(combinedData.map((item) => item.Municipality))].sort();
-        municipalityFilter.innerHTML = '<option value="All">All Municipalities</option>';
-        municipalities.forEach((mun) => {
-            const option = document.createElement('option');
-            option.value = mun;
-            option.textContent = mun;
-            municipalityFilter.appendChild(option);
-        });
-        if (prevMun !== 'All' && municipalities.includes(prevMun)) {
-            municipalityFilter.value = prevMun;
-        }
+    const validValues = new Set(['All', ...activeYears.map(String)]);
+    if (historicalRows.length > 0) validValues.add('Historical');
+
+    yearFilter.value = validValues.has(prevVal) ? prevVal : 'All';
+
+    if (yearFilter.value !== 'All' && yearFilter.value !== 'Historical') {
+        const targetYear = Number(yearFilter.value);
+        calendarState.A.viewYear = targetYear;
+        calendarState.B.viewYear = targetYear;
     }
 }
 
-function getFilteredRows(sourceRows) {
-    let filtered = [...sourceRows];
-    if (yearFilter && yearFilter.value !== 'All') {
-        filtered = filtered.filter((item) => String(item.Year) === yearFilter.value);
+function getDatesWithDataSet() {
+    const set = new Set();
+    const layer = currentLayer();
+    const sources =
+        layer === 'sab'
+            ? [sabReportRows]
+            : layer === 'bite'
+            ? [liveBiteRows]
+            : [liveBiteRows, sabReportRows];
+
+    sources.forEach((arr) => {
+        arr.forEach((r) => {
+            if (r.DateStr && metricValue(r) > 0) set.add(r.DateStr);
+        });
+    });
+    return set;
+}
+
+function renderCalendarPopover(slot) {
+    const popover = $(`calendarPopover${slot}`);
+    const labelEl = $(`calendarLabel${slot}`);
+    if (labelEl) {
+        labelEl.textContent = formatCalendarSelectionShort(slot);
     }
-    if (municipalityFilter && municipalityFilter.value !== 'All') {
-        const selected = municipalityFilter.value.trim().toLowerCase();
-        filtered = filtered.filter(
-            (item) => String(item.Municipality).trim().toLowerCase() === selected
+    if (!popover) return;
+
+    const st = calendarState[slot];
+    const y = st.viewYear;
+    const m = st.viewMonth;
+    const currentMonthKey = `${y}-${String(m + 1).padStart(2, '0')}`;
+    const isWholeMonthSelected = st.type === 'month' && st.monthKey === currentMonthKey;
+
+    const firstWeekday = new Date(y, m, 1).getDay();
+    const daysInMonth = new Date(y, m + 1, 0).getDate();
+    const daysInPrevMonth = new Date(y, m, 0).getDate();
+    const datesWithData = getDatesWithDataSet();
+
+    const cells = [];
+
+    for (let i = firstWeekday - 1; i >= 0; i--) {
+        const dayNum = daysInPrevMonth - i;
+        cells.push(`<button type="button" class="cal-day-btn is-muted" disabled>${dayNum}</button>`);
+    }
+
+    for (let d = 1; d <= daysInMonth; d++) {
+        const dateStr = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        const isSelected = st.type === 'date' && st.dateStr === dateStr;
+        const hasData = datesWithData.has(dateStr);
+        const cls = [
+            'cal-day-btn',
+            isSelected ? 'is-selected' : '',
+            hasData ? 'has-data' : ''
+        ]
+            .filter(Boolean)
+            .join(' ');
+
+        cells.push(
+            `<button type="button" class="${cls}" data-date="${esc(dateStr)}">${d}</button>`
         );
     }
-    return filtered;
+
+    const totalCells = cells.length;
+    const remainder = totalCells % 7 === 0 ? 0 : 7 - (totalCells % 7);
+    for (let t = 1; t <= remainder; t++) {
+        cells.push(`<button type="button" class="cal-day-btn is-muted" disabled>${t}</button>`);
+    }
+
+    popover.innerHTML = `
+        <div class="cal-header">
+            <button type="button" class="cal-nav-btn" data-cal-nav="prev" aria-label="Previous month">
+                <i class="fa-solid fa-chevron-left"></i>
+            </button>
+            <span class="cal-month-title">${esc(MONTH_LONG[m])} ${y}</span>
+            <button type="button" class="cal-nav-btn" data-cal-nav="next" aria-label="Next month">
+                <i class="fa-solid fa-chevron-right"></i>
+            </button>
+        </div>
+        <button type="button" class="cal-select-month-btn ${isWholeMonthSelected ? 'is-active' : ''}" data-cal-whole-month="${esc(currentMonthKey)}">
+            ${isWholeMonthSelected ? '✓ ' : ''}Select Whole Month (${esc(MONTH_SHORT[m])} ${y})
+        </button>
+        <div class="cal-weekdays">
+            <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
+        </div>
+        <div class="cal-grid">
+            ${cells.join('')}
+        </div>
+        <div class="cal-footer">
+            <button type="button" data-cal-today="true">Today</button>
+            <button type="button" data-cal-clear="true">Clear</button>
+        </div>
+    `;
+
+    popover.querySelector('[data-cal-nav="prev"]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (st.viewMonth === 0) {
+            st.viewMonth = 11;
+            st.viewYear -= 1;
+        } else {
+            st.viewMonth -= 1;
+        }
+        renderCalendarPopover(slot);
+    });
+
+    popover.querySelector('[data-cal-nav="next"]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (st.viewMonth === 11) {
+            st.viewMonth = 0;
+            st.viewYear += 1;
+        } else {
+            st.viewMonth += 1;
+        }
+        renderCalendarPopover(slot);
+    });
+
+    popover.querySelector('[data-cal-whole-month]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        st.type = 'month';
+        st.monthKey = e.currentTarget.dataset.calWholeMonth;
+        st.dateStr = null;
+        popover.hidden = true;
+        $(`calendarBtn${slot}`)?.setAttribute('aria-expanded', 'false');
+        renderCalendarPopover(slot);
+        refreshMap();
+    });
+
+    popover.querySelectorAll('.cal-day-btn[data-date]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            st.type = 'date';
+            st.dateStr = btn.dataset.date;
+            st.monthKey = null;
+            popover.hidden = true;
+            $(`calendarBtn${slot}`)?.setAttribute('aria-expanded', 'false');
+            renderCalendarPopover(slot);
+            refreshMap();
+        });
+    });
+
+    popover.querySelector('[data-cal-today]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const td = new Date();
+        st.viewYear = td.getFullYear();
+        st.viewMonth = td.getMonth();
+        st.type = 'date';
+        st.dateStr = `${td.getFullYear()}-${String(td.getMonth() + 1).padStart(2, '0')}-${String(td.getDate()).padStart(2, '0')}`;
+        st.monthKey = null;
+        popover.hidden = true;
+        $(`calendarBtn${slot}`)?.setAttribute('aria-expanded', 'false');
+        renderCalendarPopover(slot);
+        refreshMap();
+    });
+
+    popover.querySelector('[data-cal-clear]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        st.type = 'none';
+        st.monthKey = null;
+        st.dateStr = null;
+        popover.hidden = true;
+        $(`calendarBtn${slot}`)?.setAttribute('aria-expanded', 'false');
+        renderCalendarPopover(slot);
+        refreshMap();
+    });
+}
+
+function getLivePatientCountByFacilityId() {
+    const tf = currentTimeframe();
+    const scopedLive =
+        tf !== 'All' && tf !== 'Historical'
+            ? liveBiteRows.filter((r) => String(r.Year) === tf)
+            : liveBiteRows;
+
+    const counts = new Map();
+    scopedLive.forEach((row) => {
+        if (!row.FacilityId) return;
+        counts.set(row.FacilityId, (counts.get(row.FacilityId) || 0) + num(row['Animal Bite Cases']));
+    });
+    return counts;
+}
+
+function getVisibleRegisteredFacilities() {
+    if (selectedFacilityIds.size === 0) return registeredFacilities;
+    return registeredFacilities.filter((f) => selectedFacilityIds.has(f.id));
+}
+
+function renderRegisteredAbtcCheckboxes() {
+    const listEl = $('facilityCheckboxList');
+    if (!listEl) return;
+
+    const searchText = ($('facilitySearchInput')?.value || '').trim().toLowerCase();
+    const countsById = getLivePatientCountByFacilityId();
+
+    const matches = registeredFacilities.filter(
+        (fac) =>
+            fac.name.toLowerCase().includes(searchText) ||
+            fac.municipality.toLowerCase().includes(searchText)
+    );
+
+    if (matches.length === 0) {
+        listEl.innerHTML =
+            '<div class="multi-select-empty">No registered ABTC facilities found</div>';
+        return;
+    }
+
+    listEl.innerHTML = matches
+        .map((fac) => {
+            const checked = selectedFacilityIds.has(fac.id) ? 'checked' : '';
+            const patientCount = countsById.get(fac.id) || 0;
+            return `
+                <label class="multi-select-option">
+                    <span class="multi-select-option-left">
+                        <input type="checkbox" class="abtc-checkbox" value="${esc(fac.id)}" ${checked}>
+                        <span class="abtc-option-info">
+                            <span class="abtc-option-name" title="${esc(fac.name)}">${esc(fac.name)}</span>
+                            <span class="abtc-option-mun">${esc(fac.municipality)}</span>
+                        </span>
+                    </span>
+                    <span class="abtc-option-count">${patientCount.toLocaleString()} pts</span>
+                </label>
+            `;
+        })
+        .join('');
+
+    listEl.querySelectorAll('.abtc-checkbox').forEach((cb) => {
+        cb.addEventListener('change', (e) => {
+            const facId = e.target.value;
+            if (e.target.checked) {
+                selectedFacilityIds.add(facId);
+            } else {
+                selectedFacilityIds.delete(facId);
+            }
+            updateFacilitySelectionUI();
+            refreshMap();
+        });
+    });
+}
+
+function updateFacilitySelectionUI() {
+    const labelEl = $('facilitySelectionLabel');
+    const chipsBar = $('selectedFacilitiesBar');
+
+    if (labelEl) {
+        if (selectedFacilityIds.size === 0) {
+            labelEl.textContent = 'All Registered ABTCs';
+        } else if (selectedFacilityIds.size === 1) {
+            const onlyId = [...selectedFacilityIds][0];
+            const found = registeredFacilities.find((f) => f.id === onlyId);
+            labelEl.textContent = found ? found.name : '1 ABTC Selected';
+        } else {
+            labelEl.textContent = `${selectedFacilityIds.size} ABTCs Selected`;
+        }
+    }
+
+    if (chipsBar) {
+        if (selectedFacilityIds.size === 0) {
+            chipsBar.hidden = true;
+            chipsBar.innerHTML = '';
+        } else {
+            chipsBar.hidden = false;
+            const chips = [...selectedFacilityIds].map((id) => {
+                const fac = registeredFacilities.find((f) => f.id === id);
+                const label = fac ? `${fac.name} (${fac.municipality})` : id;
+                return `
+                    <span class="mun-chip">
+                        ${esc(label)}
+                        <button type="button" class="mun-chip-remove" data-fac-id="${esc(id)}" aria-label="Remove ${esc(label)}">&times;</button>
+                    </span>
+                `;
+            });
+            chipsBar.innerHTML = `
+                <span class="chips-prefix">Comparing ABTCs:</span>
+                ${chips.join('')}
+                <button type="button" class="mun-chip-clear-all" id="chipsResetAllBtn">Show All</button>
+            `;
+
+            chipsBar.querySelectorAll('.mun-chip-remove').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    selectedFacilityIds.delete(btn.dataset.facId);
+                    renderRegisteredAbtcCheckboxes();
+                    updateFacilitySelectionUI();
+                    refreshMap();
+                });
+            });
+
+            $('chipsResetAllBtn')?.addEventListener('click', () => {
+                selectedFacilityIds.clear();
+                renderRegisteredAbtcCheckboxes();
+                updateFacilitySelectionUI();
+                refreshMap();
+            });
+        }
+    }
+}
+
+function getRowsForSpecificLayer(layerKey) {
+    const tf = currentTimeframe();
+
+    if (layerKey === 'facilities') {
+        return getVisibleRegisteredFacilities().map((fac) => ({
+            _layerType: 'facilities',
+            isFacilityRow: true,
+            FacilityId: fac.id,
+            FacilityName: fac.name,
+            IncidentAddress: fac.address,
+            Municipality: fac.municipality,
+            Latitude: fac.lat,
+            Longitude: fac.lng
+        }));
+    }
+
+    if (layerKey === 'sab') {
+        let rows = sabReportRows
+            .filter((r) => num(r.sabCount) > 0)
+            .map((r) => ({ ...r, _layerType: 'sab' }));
+        if (tf !== 'All' && tf !== 'Historical') {
+            rows = rows.filter((r) => String(r.Year) === tf);
+        }
+        if (selectedFacilityIds.size > 0) {
+            const selectedMuns = new Set(
+                getVisibleRegisteredFacilities().map((f) => normStr(f.municipality))
+            );
+            rows = rows.filter(
+                (r) =>
+                    (r.FacilityId && selectedFacilityIds.has(r.FacilityId)) ||
+                    selectedMuns.has(normStr(r.Municipality))
+            );
+        }
+        return rows;
+    }
+
+    if (tf === 'Historical') {
+        const hist = historicalRows
+            .filter((r) => num(r['Animal Bite Cases']) > 0)
+            .map((r) => ({ ...r, _layerType: 'bite' }));
+        if (selectedFacilityIds.size > 0) {
+            const selectedMuns = new Set(
+                getVisibleRegisteredFacilities().map((f) => normStr(f.municipality))
+            );
+            return hist.filter((r) => selectedMuns.has(normStr(r.Municipality)));
+        }
+        return hist;
+    }
+
+    let rows = liveBiteRows
+        .filter((r) => num(r['Animal Bite Cases']) > 0)
+        .map((r) => ({ ...r, _layerType: 'bite' }));
+    if (tf !== 'All') {
+        rows = rows.filter((r) => String(r.Year) === tf);
+    }
+    if (selectedFacilityIds.size > 0) {
+        rows = rows.filter((r) => selectedFacilityIds.has(r.FacilityId));
+    }
+    return rows;
+}
+
+function getBaseTimeframeAndFacilityRows() {
+    const layer = currentLayer();
+    if (layer === 'all') {
+        return [
+            ...getRowsForSpecificLayer('bite'),
+            ...getRowsForSpecificLayer('facilities'),
+            ...getRowsForSpecificLayer('sab')
+        ];
+    }
+    return getRowsForSpecificLayer(layer);
 }
 
 function getFilteredData() {
-    return getFilteredRows(combinedData);
+    const baseRows = getBaseTimeframeAndFacilityRows();
+    const hasA = calendarState.A.type !== 'none';
+    const hasB = calendarState.B.type !== 'none';
+
+    if (!hasA && !hasB) return baseRows;
+
+    return baseRows.filter(
+        (row) =>
+            (hasA && rowMatchesSelection(row, calendarState.A)) ||
+            (hasB && rowMatchesSelection(row, calendarState.B))
+    );
 }
 
 /* ==========================================================================
-   7. KPI CARDS
-   - Prevalence Rate (per 1.5M pop.) = (No. of rabies cases / Total pop.) x 1,500,000
-   - Incidents Rate (New Cases %) = (No. of new animal bite cases / Total pop.) x 100
-   - Mortality Rate (%) = (No. of rabies deaths / Total mid-year pop.) x 100
+   7. HUMAN POPULATION, PREVALENCE RATE & CALENDAR COMPARISON DELTA
    ========================================================================== */
+
+function getActivePopulation(municipalitiesInData) {
+    if (selectedFacilityIds.size > 0) {
+        const uniqueSelectedMuns = new Set(
+            getVisibleRegisteredFacilities().map((f) => normStr(f.municipality))
+        );
+        let sumPop = 0;
+        uniqueSelectedMuns.forEach((munKey) => {
+            sumPop += municipalityPopulations[munKey] || 0;
+        });
+        if (sumPop > 0) return sumPop;
+    }
+
+    if (totalHumanPopulation > 0) return totalHumanPopulation;
+
+    let fallbackSum = 0;
+    municipalitiesInData.forEach((key) => {
+        fallbackSum += municipalityPopulations[key] || 0;
+    });
+    return fallbackSum;
+}
 
 function updateHumanPopulationCard() {
     const card = populationCard || $('humanPopulation');
+    const labelEl = $('populationCardLabel');
     if (!card) return;
 
-    if (municipalityFilter && municipalityFilter.value !== 'All') {
-        const munPop = municipalityPopulations[municipalityFilter.value.trim().toLowerCase()] || 0;
-        card.textContent = (munPop > 0 ? munPop : totalHumanPopulation).toLocaleString();
+    if (selectedFacilityIds.size > 0) {
+        const uniqueSelectedMuns = new Set(
+            getVisibleRegisteredFacilities().map((f) => normStr(f.municipality))
+        );
+        let sumPop = 0;
+        uniqueSelectedMuns.forEach((munKey) => {
+            sumPop += municipalityPopulations[munKey] || 0;
+        });
+        if (labelEl) {
+            labelEl.textContent =
+                selectedFacilityIds.size === 1
+                    ? 'Catchment Population'
+                    : `Selected ABTCs (${selectedFacilityIds.size}) Pop.`;
+        }
+        card.textContent = (sumPop > 0 ? sumPop : totalHumanPopulation).toLocaleString();
     } else {
+        if (labelEl) labelEl.textContent = 'Human Population';
         card.textContent = totalHumanPopulation.toLocaleString();
     }
 }
 
-function getActivePopulation(municipalitiesInData) {
-    let population = 0;
-
-    if (municipalityFilter && municipalityFilter.value !== 'All') {
-        population =
-            municipalityPopulations[municipalityFilter.value.trim().toLowerCase()] || 0;
-    } else if (totalHumanPopulation > 0) {
-        population = totalHumanPopulation;
-    } else {
-        municipalitiesInData.forEach((mun) => {
-            population += municipalityPopulations[mun] || 0;
-        });
-    }
-
-    return population > 0 ? population : FALLBACK_POPULATION;
-}
-
 function updateStatistics(data) {
+    const municipalitiesInData = new Set(
+        (data || []).map((row) => normStr(row.Municipality)).filter(Boolean)
+    );
     updateHumanPopulationCard();
 
-    let totalRabiesCases = 0;
-    let deathTotal = 0;
-    const municipalitiesInData = new Set();
-
+    const layer = currentLayer();
+    let totalIncidentCount = 0;
     (data || []).forEach((row) => {
-        const bites = num(row['Animal Bite Cases']);
-        const humanDeaths = num(row['Human Rabies Deaths']);
-        const animalDeaths = num(row['Animal Rabies Deaths']);
-        totalRabiesCases += bites + humanDeaths + animalDeaths;
-        deathTotal += humanDeaths + animalDeaths;
-        if (row.Municipality) {
-            municipalitiesInData.add(row.Municipality.trim().toLowerCase());
+        const type = rowLayerType(row);
+        if (type === 'bite' || type === 'sab') {
+            totalIncidentCount += metricValue(row);
         }
     });
 
-    const filteredLive = getFilteredRows(liveRows);
-    const newBiteCases = filteredLive.reduce(
-        (sum, row) => sum + num(row['Animal Bite Cases']),
-        0
-    );
-
     const population = getActivePopulation(municipalitiesInData);
-
-    const prevRate = prevalencePer1500k(totalRabiesCases, population);
-    const incRatePct = ratePercentage(newBiteCases, population);
-    const mortRatePct = ratePercentage(deathTotal, population);
-
+    const prevRate = prevalencePer1500k(totalIncidentCount, population);
     setText('prevalenceRate', formatNumber(prevRate));
-    setText('incidentsRate', formatPercentage(incRatePct));
-    setText('mortalityRate', formatPercentage(mortRatePct));
+
+    if (layer === 'facilities') {
+        setText('momDeltaLabel', 'Registered ABTCs in Iloilo');
+        setText('momDeltaValue', `${getVisibleRegisteredFacilities().length} Facilities`);
+        return;
+    }
+
+    const scopedRows = getBaseTimeframeAndFacilityRows().filter(
+        (r) => rowLayerType(r) !== 'facilities'
+    );
+    const hasA = calendarState.A.type !== 'none';
+    const hasB = calendarState.B.type !== 'none';
+    const unitLabel = layer === 'sab' ? 'reports' : 'cases';
+
+    const sumForSel = (sel) =>
+        scopedRows
+            .filter((r) => rowMatchesSelection(r, sel))
+            .reduce((acc, r) => acc + metricValue(r), 0);
+
+    if (hasA && hasB) {
+        const labelA = formatCalendarSelectionShort('A');
+        const labelB = formatCalendarSelectionShort('B');
+        const valA = sumForSel(calendarState.A);
+        const valB = sumForSel(calendarState.B);
+        setText('momDeltaLabel', `${labelB} vs ${labelA}`);
+        setText('momDeltaValue', formatDelta(valB, valA));
+    } else if (hasA) {
+        const labelA = formatCalendarSelectionShort('A');
+        const valA = sumForSel(calendarState.A);
+        setText('momDeltaLabel', `Selected (${labelA})`);
+        setText('momDeltaValue', `${valA.toLocaleString()} ${unitLabel}`);
+    } else if (hasB) {
+        const labelB = formatCalendarSelectionShort('B');
+        const valB = sumForSel(calendarState.B);
+        setText('momDeltaLabel', `Selected (${labelB})`);
+        setText('momDeltaValue', `${valB.toLocaleString()} ${unitLabel}`);
+    } else {
+        setText('momDeltaLabel', 'Period Comparison');
+        setText('momDeltaValue', 'Pick A & B');
+    }
 }
 
 /* ==========================================================================
-   8. TOP MUNICIPALITIES PANEL
+   8. SIDE PANEL: REGISTERED ABTC FACILITIES & CALENDAR COMPARISON
    ========================================================================== */
 
-function updateTopMunicipalities(data) {
-    const panel = $('topMunicipalities');
+function updateRegisteredAbtcPanel(filteredData) {
+    const panel = $('topFacilitiesList');
+    const caption = $('rankingCaption');
     if (!panel) return;
 
-    const totals = {};
-    (data || []).forEach((row) => {
-        if (!row.Municipality) return;
-        totals[row.Municipality] = (totals[row.Municipality] || 0) + num(row['Animal Bite Cases']);
-    });
+    const layer = currentLayer();
+    const targetAbtcs = getVisibleRegisteredFacilities();
 
-    const ranking = Object.entries(totals)
-        .map(([municipality, total]) => ({ municipality, total }))
-        .filter((item) => item.total > 0)
-        .sort((a, b) => b.total - a.total)
-        .slice(0, TOP_MUNICIPALITY_COUNT);
+    if (targetAbtcs.length === 0) {
+        panel.innerHTML =
+            '<p class="panel-empty">No registered ABTC facilities found in database.</p>';
+        return;
+    }
 
-    panel.innerHTML = ranking.length
-        ? ranking
-              .map(
-                  (item, index) => `
-        <div class="top-item">
-            <span class="rank">${index + 1}</span>
-            <span class="name" title="${esc(item.municipality)}">${esc(item.municipality)}</span>
-            <strong class="count">${item.total.toLocaleString()}</strong>
-        </div>`
-              )
-              .join('')
-        : '<p class="panel-empty">No bite cases recorded for this selection.</p>';
+    if (layer === 'facilities') {
+        if (caption) {
+            caption.textContent = `${targetAbtcs.length} registered ABTC facility location(s) in Iloilo`;
+        }
+        panel.innerHTML = targetAbtcs
+            .map(
+                (fac, index) => `
+                <div class="top-item">
+                    <span class="rank">${index + 1}</span>
+                    <div class="top-item-info">
+                        <span class="name" title="${esc(fac.name)}">${esc(fac.name)}</span>
+                        <span class="sub-mun">${esc(fac.address)}</span>
+                    </div>
+                    <div class="count-wrap">
+                        <strong class="count">${esc(fac.municipality)}</strong>
+                        <span class="count-label">ABTC</span>
+                    </div>
+                </div>`
+            )
+            .join('');
+        return;
+    }
+
+    const metricUnit = layer === 'sab' ? 'SAB reports' : 'patients';
+    if (caption) {
+        caption.textContent =
+            selectedFacilityIds.size > 0
+                ? `Comparing ${targetAbtcs.length} selected registered ABTC(s)`
+                : `Registered ABTC facilities ranked by recorded ${metricUnit}`;
+    }
+
+    const sourceRows =
+        layer === 'sab'
+            ? filteredData.filter((r) => rowLayerType(r) === 'sab')
+            : isHistoricalMode()
+            ? liveBiteRows
+            : filteredData.filter((r) => rowLayerType(r) === 'bite');
+
+    const rowsWithCounts = targetAbtcs
+        .map((fac) => {
+            const total = sourceRows
+                .filter((r) => r.FacilityId === fac.id)
+                .reduce((sum, r) => sum + metricValue(r), 0);
+            return { ...fac, total };
+        })
+        .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+
+    panel.innerHTML = rowsWithCounts
+        .map(
+            (fac, index) => `
+            <div class="top-item">
+                <span class="rank">${index + 1}</span>
+                <div class="top-item-info">
+                    <span class="name" title="${esc(fac.name)}">${esc(fac.name)}</span>
+                    <span class="sub-mun">${esc(fac.municipality)}</span>
+                </div>
+                <div class="count-wrap">
+                    <strong class="count">${fac.total.toLocaleString()}</strong>
+                    <span class="count-label">${esc(metricUnit)}</span>
+                </div>
+            </div>`
+        )
+        .join('');
+}
+
+function updateCalendarComparisonPanel() {
+    const container = $('momComparisonList');
+    const caption = $('momCaption');
+    if (!container) return;
+
+    const layer = currentLayer();
+    if (layer === 'facilities') {
+        if (caption) caption.textContent = 'Showing registered ABTC locations across Iloilo';
+        container.innerHTML =
+            '<p class="panel-empty">Select All Layers, Animal Bite Cases, or Suspicious Animal Behavior to compare dates or months.</p>';
+        return;
+    }
+
+    const scopedRows = getBaseTimeframeAndFacilityRows().filter(
+        (r) => rowLayerType(r) !== 'facilities'
+    );
+    const hasA = calendarState.A.type !== 'none';
+    const hasB = calendarState.B.type !== 'none';
+
+    const sumForSel = (sel) =>
+        scopedRows
+            .filter((r) => rowMatchesSelection(r, sel))
+            .reduce((acc, r) => acc + metricValue(r), 0);
+
+    if (hasA && hasB) {
+        const labelA = formatCalendarSelectionShort('A');
+        const labelB = formatCalendarSelectionShort('B');
+        const valA = sumForSel(calendarState.A);
+        const valB = sumForSel(calendarState.B);
+
+        if (caption) caption.textContent = `${labelA} vs ${labelB}`;
+
+        let perAbtcHtml = '';
+        if (selectedFacilityIds.size > 0 && !isHistoricalMode()) {
+            const items = [...selectedFacilityIds].map((id) => {
+                const fac = registeredFacilities.find((f) => f.id === id);
+                const name = fac ? fac.name : id;
+                const cA = scopedRows
+                    .filter((r) => r.FacilityId === id && rowMatchesSelection(r, calendarState.A))
+                    .reduce((s, r) => s + metricValue(r), 0);
+                const cB = scopedRows
+                    .filter((r) => r.FacilityId === id && rowMatchesSelection(r, calendarState.B))
+                    .reduce((s, r) => s + metricValue(r), 0);
+                return `
+                    <div class="mom-mun-row">
+                        <span class="mom-mun-name" title="${esc(name)}">${esc(name)}</span>
+                        <span class="mom-mun-vals">${cA.toLocaleString()} → ${cB.toLocaleString()}</span>
+                    </div>
+                `;
+            });
+            perAbtcHtml = `<div class="mom-mun-breakdown">${items.join('')}</div>`;
+        }
+
+        container.innerHTML = `
+            <div class="mom-compare-pair">
+                <div class="mom-month-box">
+                    <small>${esc(labelA)}</small>
+                    <strong>${valA.toLocaleString()}</strong>
+                </div>
+                <div class="mom-month-box is-highlight">
+                    <small>${esc(labelB)}</small>
+                    <strong>${valB.toLocaleString()}</strong>
+                </div>
+            </div>
+            <div class="mom-delta-banner">${esc(formatDelta(valB, valA))}</div>
+            ${perAbtcHtml}
+        `;
+        return;
+    }
+
+    if (hasA || hasB) {
+        const activeSlot = hasA ? 'A' : 'B';
+        const label = formatCalendarSelectionShort(activeSlot);
+        const total = sumForSel(calendarState[activeSlot]);
+        if (caption) caption.textContent = `Showing ${label} — pick Calendar B to compare`;
+
+        container.innerHTML = `
+            <div class="mom-row">
+                <span class="mom-month-name">${esc(label)}</span>
+                <strong class="mom-month-val">${total.toLocaleString()}</strong>
+                <span class="mom-delta-pill is-flat">Baseline</span>
+            </div>
+        `;
+        return;
+    }
+
+    if (caption) {
+        caption.textContent = 'Open Calendar A or B to pick a month or specific date';
+    }
+    container.innerHTML =
+        '<p class="panel-empty">No specific date or month selected yet.</p>';
 }
 
 /* ==========================================================================
-   9. GEOSPATIAL CLUSTERING & HEATMAP DRAWING
+   9. GEOSPATIAL GROUPING, REGISTERED ABTC PINS & PER-LAYER HEATMAP DRAWING
    ========================================================================== */
 
-function groupByLocation(data, layer) {
+function groupByLocation(data) {
     const groups = new Map();
 
     data.forEach((row) => {
@@ -547,112 +1156,223 @@ function groupByLocation(data, layer) {
         const lng = Number(row.Longitude);
         if (!isValidCoord(lat, lng)) return;
 
-        const key = `${lat.toFixed(5)},${lng.toFixed(5)}`;
+        const key = `${lat.toFixed(4)},${lng.toFixed(4)}`;
         if (!groups.has(key)) {
-            groups.set(key, { lat, lng, rows: [], value: 0 });
+            groups.set(key, {
+                lat,
+                lng,
+                rows: [],
+                value: 0,
+                biteTotal: 0,
+                sabTotal: 0,
+                facilityCount: 0
+            });
         }
 
         const group = groups.get(key);
+        const type = rowLayerType(row);
         group.rows.push(row);
-        group.value += metricValue(row, layer);
+        group.value += metricValue(row);
+        if (type === 'bite') group.biteTotal += num(row['Animal Bite Cases']);
+        if (type === 'sab') group.sabTotal += num(row.sabCount);
+        if (type === 'facilities') group.facilityCount += 1;
     });
 
     return Array.from(groups.values());
 }
 
-function buildClusterPoints(lat, lng, value, maxValue, indexOffset = 0) {
-    const baseWeight = Math.min(1, Math.max(MIN_WEIGHT, Math.sqrt(value / maxValue)));
-    const clusterCount = Math.min(12, Math.max(3, Math.round(Math.log2(value + 2) * 2)));
-    const points = [{ lat, lng, w: baseWeight }];
+function buildLocationPopup(location, activeLayer) {
+    const first = location.rows[0];
+    const title = first.IncidentAddress || first.FacilityName || first.Municipality;
 
-    for (let i = 0; i < clusterCount; i++) {
-        const angle = ((i + indexOffset * 0.618) * 2.39996) % (Math.PI * 2);
-        const radius = CLUSTER_SPREAD_DEG * Math.sqrt((i + 1) / clusterCount);
-        points.push({
-            lat: lat + Math.cos(angle) * radius,
-            lng: lng + Math.sin(angle) * radius,
-            w: Math.max(MIN_WEIGHT, baseWeight * (0.55 + 0.45 * (1 - i / clusterCount)))
-        });
+    if (activeLayer === 'all') {
+        return `
+            <div class="popup-title">${esc(title)}</div>
+            <div class="popup-sub">Recorded activity at location (${esc(first.Municipality)})</div>
+            <table class="popup-table">
+                <tbody>
+                    <tr><td>Animal Bite Cases</td><td>${location.biteTotal.toLocaleString()}</td></tr>
+                    <tr><td>Registered Facilities</td><td>${location.facilityCount.toLocaleString()}</td></tr>
+                    <tr><td>Suspicious Animal Behavior</td><td>${location.sabTotal.toLocaleString()}</td></tr>
+                </tbody>
+            </table>`;
     }
 
-    return points;
-}
+    if (activeLayer === 'facilities') {
+        return `
+            <div class="popup-title">${esc(first.FacilityName)}</div>
+            <div class="popup-sub">${esc(first.IncidentAddress)}</div>
+            <table class="popup-table">
+                <tbody>
+                    <tr><td>Municipality</td><td>${esc(first.Municipality)}</td></tr>
+                    <tr><td>Coordinates</td><td>${first.Latitude.toFixed(4)}, ${first.Longitude.toFixed(4)}</td></tr>
+                </tbody>
+            </table>`;
+    }
 
-function buildLocationPopup(location) {
-    const first = location.rows[0];
-    const title =
-        location.rows.length === 1
-            ? esc(first.Municipality)
-            : `${esc(first.Municipality)} (${location.rows.length} records)`;
+    const subtitle = first.isHistorical
+        ? 'Imported Provincial Legacy Data'
+        : activeLayer === 'sab'
+        ? `Municipality: ${esc(first.Municipality)}`
+        : `Treated at: ${esc(first.FacilityName)}`;
+
+    const metricColHeader = activeLayer === 'sab' ? 'SAB Reports' : 'Bite Cases';
 
     const bodyRows = [...location.rows]
-        .sort((a, b) => num(b.Year) - num(a.Year))
-        .map(
-            (row) => `
-            <tr>
-                <td>${esc(row.Year)}</td>
-                <td>${num(row['Animal Bite Cases']).toLocaleString()}</td>
-                <td>${num(row['Human Rabies Deaths']).toLocaleString()}</td>
-                <td>${num(row['Animal Rabies Deaths']).toLocaleString()}</td>
-            </tr>`
-        )
+        .filter((r) => rowLayerType(r) === activeLayer)
+        .sort((a, b) => String(b.DateStr || b.Year).localeCompare(String(a.DateStr || a.Year)))
+        .slice(0, 12)
+        .map((row) => {
+            const period = row.isHistorical
+                ? 'Historical'
+                : row.DateStr || `${MONTH_SHORT[row.Month] || ''} ${row.Year}`.trim();
+            const countVal =
+                activeLayer === 'sab' ? num(row.sabCount) : num(row['Animal Bite Cases']);
+            return `
+                <tr>
+                    <td>${esc(period)}</td>
+                    <td>${countVal.toLocaleString()}</td>
+                </tr>`;
+        })
         .join('');
 
     return `
-        <div class="popup-title">${title}</div>
+        <div class="popup-title">${esc(title)}</div>
+        <div class="popup-sub">${subtitle}</div>
         <table class="popup-table">
             <thead>
-                <tr><th>Year</th><th>Bites</th><th>Human deaths</th><th>Animal deaths</th></tr>
+                <tr><th>Period</th><th>${metricColHeader}</th></tr>
             </thead>
             <tbody>${bodyRows}</tbody>
         </table>`;
 }
 
+function renderRegisteredFacilityPins() {
+    if (!facilityPinsLayer) return;
+    facilityPinsLayer.clearLayers();
+
+    const layer = currentLayer();
+    if (layer !== 'all' && layer !== 'facilities') return;
+
+    const countsById = getLivePatientCountByFacilityId();
+    const visibleFacs = getVisibleRegisteredFacilities();
+    const coordUsage = new Map();
+
+    visibleFacs.forEach((fac) => {
+        if (!isValidCoord(fac.lat, fac.lng)) return;
+
+        const coordKey = `${fac.lat.toFixed(4)},${fac.lng.toFixed(4)}`;
+        const dupIdx = coordUsage.get(coordKey) || 0;
+        coordUsage.set(coordKey, dupIdx + 1);
+
+        const angle = dupIdx * 1.1;
+        const nudge = dupIdx === 0 ? 0 : 0.0022;
+        const pinLat = fac.lat + Math.cos(angle) * nudge;
+        const pinLng = fac.lng + Math.sin(angle) * nudge;
+
+        const isHighlighted = selectedFacilityIds.has(fac.id);
+        const icon = L.divIcon({
+            className: 'abtc-pin-wrapper',
+            html: `<div class="abtc-pin-marker ${isHighlighted ? 'is-selected-abtc' : ''}" title="${esc(
+                fac.name
+            )}"><i class="fa-solid fa-hospital"></i></div>`,
+            iconSize: isHighlighted ? [32, 32] : [28, 28],
+            iconAnchor: isHighlighted ? [16, 16] : [14, 14]
+        });
+
+        const patientCount = countsById.get(fac.id) || 0;
+        const marker = L.marker([pinLat, pinLng], { icon });
+        marker.bindPopup(
+            `
+            <div class="popup-title">${esc(fac.name)}</div>
+            <div class="popup-sub">${esc(fac.address)}</div>
+            <table class="popup-table">
+                <tbody>
+                    <tr><td>Municipality</td><td>${esc(fac.municipality)}</td></tr>
+                    <tr><td>Registered Patients</td><td>${patientCount.toLocaleString()}</td></tr>
+                </tbody>
+            </table>
+            `,
+            { className: 'heat-popup' }
+        );
+        facilityPinsLayer.addLayer(marker);
+    });
+}
+
 function clearMap() {
-    if (heatLayer && map) {
-        map.removeLayer(heatLayer);
-        heatLayer = null;
+    if (map && activeHeatLayers.length > 0) {
+        activeHeatLayers.forEach((hl) => map.removeLayer(hl));
     }
+    activeHeatLayers = [];
     if (markerLayer) markerLayer.clearLayers();
+}
+
+function addTypedHeatLayer(rows, typeKey) {
+    const locations = groupByLocation(rows).filter((loc) => loc.value > 0);
+    if (locations.length === 0) return [];
+
+    const maxValue = Math.max(1, ...locations.map((loc) => loc.value));
+    const points = locations.map((loc) => ({
+        lat: loc.lat,
+        lng: loc.lng,
+        w: Math.min(1, Math.max(MIN_WEIGHT, Math.sqrt(loc.value / maxValue)))
+    }));
+
+    const hl = new HeatCanvasLayer(points, {
+        radius: HEAT_RADIUS_PX,
+        palette: PALETTES[typeKey]
+    }).addTo(map);
+
+    activeHeatLayers.push(hl);
+    return locations.map((loc) => [loc.lat, loc.lng]);
 }
 
 function drawHeatmap(data) {
     clearMap();
-    if (!map || !data || data.length === 0) return;
+    if (!map) return;
+
+    renderRegisteredFacilityPins();
+
+    if (!data || data.length === 0) return;
 
     const layer = currentLayer();
-    const palette = PALETTES[layer] || PALETTES.bite;
-    const locations = groupByLocation(data, layer);
-    if (locations.length === 0) return;
-
-    const maxValue = Math.max(1, ...locations.map((loc) => loc.value));
-    const points = [];
-
-    locations
-        .filter((loc) => loc.value > 0)
-        .forEach((loc, idx) => {
-            points.push(...buildClusterPoints(loc.lat, loc.lng, loc.value, maxValue, idx));
-        });
-
-    heatLayer = new HeatCanvasLayer(points, {
-        radius: HEAT_RADIUS_PX,
-        palette
-    }).addTo(map);
-
     const bounds = [];
-    locations.forEach((loc) => {
-        bounds.push([loc.lat, loc.lng]);
 
-        const hit = L.circleMarker([loc.lat, loc.lng], {
-            radius: HIT_RADIUS_PX,
-            stroke: false,
-            fillColor: LEGEND_COLORS[layer] || LEGEND_COLORS.bite,
-            fillOpacity: 0,
-            interactive: true
-        });
-        hit.bindPopup(buildLocationPopup(loc), { className: 'heat-popup' });
-        markerLayer.addLayer(hit);
+    if (layer === 'all' || layer === 'bite') {
+        const biteRows = data.filter((r) => rowLayerType(r) === 'bite');
+        bounds.push(...addTypedHeatLayer(biteRows, 'bite'));
+    }
+
+    if (layer === 'all' || layer === 'sab') {
+        const sabRows = data.filter((r) => rowLayerType(r) === 'sab');
+        bounds.push(...addTypedHeatLayer(sabRows, 'sab'));
+    }
+
+    if (layer === 'facilities') {
+        const facRows = data.filter((r) => rowLayerType(r) === 'facilities');
+        bounds.push(...addTypedHeatLayer(facRows, 'facilities'));
+    }
+
+    const interactiveRows = data.filter((r) => {
+        const type = rowLayerType(r);
+        if (layer === 'facilities') return false;
+        if (layer === 'all') return type === 'bite' || type === 'sab';
+        return type === layer;
     });
+
+    groupByLocation(interactiveRows)
+        .filter((loc) => loc.value > 0)
+        .forEach((loc) => {
+            const hit = L.circleMarker([loc.lat, loc.lng], {
+                radius: HIT_RADIUS_PX,
+                stroke: false,
+                fillColor: LEGEND_COLORS[layer] || LEGEND_COLORS.all,
+                fillOpacity: 0,
+                interactive: true
+            });
+            hit.bindPopup(buildLocationPopup(loc, layer), { className: 'heat-popup' });
+            markerLayer.addLayer(hit);
+        });
 
     if (bounds.length > 0) {
         map.fitBounds(bounds, { padding: [40, 40] });
@@ -660,17 +1380,44 @@ function drawHeatmap(data) {
 }
 
 /* ==========================================================================
-   10. LEGEND, MAP STATES & REFRESH
+   10. LEGEND COUNTS, MAP STATES & REFRESH
    ========================================================================== */
 
 function updateLegend() {
     const active = currentLayer();
+    const tf = currentTimeframe();
+
+    const totalBites = (
+        tf === 'Historical'
+            ? historicalRows
+            : tf === 'All'
+            ? liveBiteRows
+            : liveBiteRows.filter((r) => String(r.Year) === tf)
+    ).reduce((s, r) => s + num(r['Animal Bite Cases']), 0);
+
+    const totalFacilities = getVisibleRegisteredFacilities().length;
+
+    const totalSab = (
+        tf === 'All' || tf === 'Historical'
+            ? sabReportRows
+            : sabReportRows.filter((r) => String(r.Year) === tf)
+    ).reduce((s, r) => s + num(r.sabCount), 0);
+
+    setText('legendBiteCount', totalBites.toLocaleString());
+    setText('legendFacilityCount', `${totalFacilities} ABTCs`);
+    setText('legendSabCount', totalSab.toLocaleString());
+
     document.querySelectorAll('[data-legend]').forEach((item) => {
-        item.classList.toggle('is-active', item.dataset.legend === active);
+        const key = item.dataset.legend;
+        const isHighlighted = active === 'all' || active === key;
+        item.classList.toggle('is-active', isHighlighted);
     });
 }
 
 function updateMapState(data) {
+    const layer = currentLayer();
+    setHidden('historicalNoticeBar', !isHistoricalMode() || (layer !== 'all' && layer !== 'bite'));
+
     if (!casesLoaded) {
         setHidden('mapLoading', false);
         setHidden('mapEmpty', true);
@@ -685,12 +1432,18 @@ function updateMapState(data) {
         return;
     }
 
-    if (!data || data.length === 0) {
+    const activeItems = (data || []).filter((r) => metricValue(r) > 0);
+
+    if (activeItems.length === 0) {
         setText(
             'mapEmptyText',
-            combinedData.length
-                ? 'No cases match the selected filters.'
-                : 'No case records are available yet.'
+            layer === 'facilities'
+                ? 'No registered ABTC facilities found in database.'
+                : layer === 'sab'
+                ? 'No suspicious animal behavior reports match the selected filters.'
+                : isHistoricalMode()
+                ? 'No historical legacy records match the selected filters.'
+                : 'No records match the selected filters.'
         );
         setHidden('mapEmpty', false);
         return;
@@ -704,8 +1457,12 @@ function refreshMap() {
     redrawTimeout = setTimeout(() => {
         if (!map) return;
         const filteredData = getFilteredData();
+        renderCalendarPopover('A');
+        renderCalendarPopover('B');
+        renderRegisteredAbtcCheckboxes();
         updateStatistics(filteredData);
-        updateTopMunicipalities(filteredData);
+        updateRegisteredAbtcPanel(filteredData);
+        updateCalendarComparisonPanel();
         updateLegend();
         drawHeatmap(filteredData);
         updateMapState(filteredData);
@@ -764,15 +1521,107 @@ function setupLogoutModal() {
    12. CONTROLS & BOOTSTRAP
    ========================================================================== */
 
+function closeAllPopovers(exceptId = null) {
+    ['calendarPopoverA', 'calendarPopoverB', 'facilityDropdownMenu'].forEach((id) => {
+        if (id === exceptId) return;
+        const el = $(id);
+        if (el) el.hidden = true;
+    });
+    $('calendarBtnA')?.setAttribute('aria-expanded', 'false');
+    $('calendarBtnB')?.setAttribute('aria-expanded', 'false');
+    $('facilityDropdownBtn')?.setAttribute('aria-expanded', 'false');
+}
+
+function setupCalendarPickers() {
+    ['A', 'B'].forEach((slot) => {
+        const btn = $(`calendarBtn${slot}`);
+        const popover = $(`calendarPopover${slot}`);
+        if (!btn || !popover) return;
+
+        renderCalendarPopover(slot);
+
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const willOpen = popover.hidden;
+            closeAllPopovers(willOpen ? popover.id : null);
+            popover.hidden = !willOpen;
+            btn.setAttribute('aria-expanded', String(willOpen));
+            if (willOpen) renderCalendarPopover(slot);
+        });
+
+        popover.addEventListener('click', (e) => e.stopPropagation());
+    });
+}
+
+function setupMultiSelectDropdown() {
+    const trigger = $('facilityDropdownBtn');
+    const menu = $('facilityDropdownMenu');
+    const searchInput = $('facilitySearchInput');
+    const selectAllBtn = $('selectAllFacilitiesBtn');
+    const clearBtn = $('clearFacilitiesBtn');
+
+    if (!trigger || !menu) return;
+
+    trigger.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const willOpen = menu.hidden;
+        closeAllPopovers(willOpen ? menu.id : null);
+        menu.hidden = !willOpen;
+        trigger.setAttribute('aria-expanded', String(willOpen));
+        if (willOpen && searchInput) {
+            searchInput.focus();
+        }
+    });
+
+    menu.addEventListener('click', (e) => e.stopPropagation());
+
+    document.addEventListener('click', () => {
+        closeAllPopovers(null);
+    });
+
+    searchInput?.addEventListener('input', renderRegisteredAbtcCheckboxes);
+
+    selectAllBtn?.addEventListener('click', () => {
+        selectedFacilityIds.clear();
+        updateFacilitySelectionUI();
+        renderRegisteredAbtcCheckboxes();
+        refreshMap();
+    });
+
+    clearBtn?.addEventListener('click', () => {
+        selectedFacilityIds.clear();
+        updateFacilitySelectionUI();
+        renderRegisteredAbtcCheckboxes();
+        refreshMap();
+    });
+}
+
+function setupInteractiveLegend() {
+    document.querySelectorAll('[data-legend]').forEach((item) => {
+        item.addEventListener('click', () => {
+            const target = item.dataset.legend;
+            if (!layerFilter) return;
+
+            layerFilter.value = currentLayer() === target ? 'all' : target;
+            refreshMap();
+        });
+    });
+}
+
 function initializeControls() {
     yearFilter = $('yearFilter');
-    municipalityFilter = $('municipalityFilter');
     layerFilter = $('layerFilter');
     populationCard = $('humanPopulation');
 
-    yearFilter?.addEventListener('change', refreshMap);
-    municipalityFilter?.addEventListener('change', refreshMap);
+    yearFilter?.addEventListener('change', () => {
+        populateTimeframeOptions();
+        refreshMap();
+    });
     layerFilter?.addEventListener('change', refreshMap);
+
+    setupCalendarPickers();
+    setupMultiSelectDropdown();
+    setupInteractiveLegend();
 
     document.querySelectorAll('[data-basemap]').forEach((btn) =>
         btn.addEventListener('click', () => setBasemap(btn.dataset.basemap))
@@ -789,29 +1638,48 @@ document.addEventListener('DOMContentLoaded', async () => {
     updateMapState(null);
 
     try {
-        const spatialMaps = await loadSpatialCoordinatesMap();
+        const spatialMaps = await loadSpatialAndRegisteredAbtcs();
+        registeredFacilities = spatialMaps.registeredFacilities;
         initializeMap();
         initializeControls();
+        renderRegisteredAbtcCheckboxes();
 
         const popResult = await fetchHeatmapPopulationData();
         totalHumanPopulation = popResult.totalHumanPopulation;
         municipalityPopulations = popResult.municipalityPopulations;
         updateHumanPopulationCard();
 
-        legacyRows = await fetchLegacyHeatmapRows(spatialMaps.coordsMap);
+        historicalRows = await fetchHistoricalHeatmapRows(spatialMaps.coordsMap);
+        populateTimeframeOptions();
 
-        if (unsubscribeLive) unsubscribeLive();
-        unsubscribeLive = subscribeToLiveHeatmapCases(
+        if (unsubscribeBites) unsubscribeBites();
+        unsubscribeBites = subscribeToLiveHeatmapCases(
             spatialMaps,
             (liveCases) => {
-                liveRows = liveCases;
+                liveBiteRows = liveCases;
                 casesLoaded = true;
-                mergeHeatmapDatasets();
+                populateTimeframeOptions();
+                refreshMap();
             },
             () => {
-                liveRows = [];
+                liveBiteRows = [];
                 casesLoaded = true;
-                mergeHeatmapDatasets();
+                populateTimeframeOptions();
+                refreshMap();
+            }
+        );
+
+        if (unsubscribeSab) unsubscribeSab();
+        unsubscribeSab = subscribeToSabReports(
+            spatialMaps,
+            (sabCases) => {
+                sabReportRows = sabCases;
+                populateTimeframeOptions();
+                refreshMap();
+            },
+            () => {
+                sabReportRows = [];
+                refreshMap();
             }
         );
     } catch (err) {
