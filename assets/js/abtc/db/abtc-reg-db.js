@@ -1,9 +1,3 @@
-/* ==========================================================================
-   CRIS ABTC MODULE — PATIENT REGISTRY DATABASE SERVICE (abtc-reg-db.js)
-   Handles Firebase Auth session resolution, true `facilities` doc ID & acronym
-   lookup, strict facility-scoped `patients` streaming, record updates, and deletes.
-   ========================================================================== */
-
 import {
     collection,
     onSnapshot,
@@ -245,15 +239,33 @@ function normalizePatientDoc(docSnap) {
     const normalizedSpouse =
         data.spouseName || patientObj.husbandOrWife || '';
 
-    const street = data.address?.houseStreet || patientObj.streetAddress || '';
-    const barangay = data.address?.barangay || patientObj.barangay || data.barangay || '';
-    const municipality =
-        data.address?.cityMunicipality || patientObj.municipality || data.municipality || '';
-    const province = data.address?.province || patientObj.province || data.province || '';
+    const pAddrObj = data.patientAddress && typeof data.patientAddress === 'object' ? data.patientAddress : null;
+    const street = pAddrObj?.houseStreet || data.address?.houseStreet || patientObj.streetAddress || '';
+    const patientBarangay = pAddrObj?.barangay || data.address?.barangay || patientObj.barangay || '';
+    const patientMunicipality =
+        pAddrObj?.cityMunicipality || data.address?.cityMunicipality || patientObj.municipality || '';
+    const patientProvince =
+        pAddrObj?.province || data.address?.province || patientObj.province || '';
+
+    const incidentBarangay =
+        exposureObj.barangay || data.incidentBarangay || data.barangay || patientBarangay;
+    const incidentMunicipality =
+        exposureObj.municipality || data.incidentMunicipality || data.municipality || patientMunicipality;
+    const incidentProvince =
+        exposureObj.province || data.incidentProvince || data.province || patientProvince;
+    const incidentPlace =
+        exposureObj.place || exposureObj.landmark || data.incidentPlace || '';
+    const incidentAddress =
+        data.incidentAddress ||
+        exposureObj.incidentAddress ||
+        [incidentPlace, incidentBarangay, incidentMunicipality, incidentProvince].filter(Boolean).join(', ');
+
     const fullAddress =
-        data.address?.fullAddress ||
+        pAddrObj?.fullAddress ||
         (typeof data.address === 'string' ? data.address : '') ||
-        [street, barangay, municipality, province].filter(Boolean).join(', ');
+        [street, patientBarangay, patientMunicipality, patientProvince].filter(Boolean).join(', ') ||
+        data.address?.fullAddress ||
+        '';
 
     const normalizedAnimalType =
         data.animalType || animalObj.species || animalObj.type || exposureObj.animalType || '';
@@ -287,12 +299,26 @@ function normalizePatientDoc(docSnap) {
         emailAddress: normalizedEmail,
         parentName: normalizedParent,
         spouseName: normalizedSpouse,
+        barangay: incidentBarangay,
+        municipality: incidentMunicipality,
+        province: incidentProvince,
+        incidentBarangay,
+        incidentMunicipality,
+        incidentProvince,
+        incidentAddress,
+        patientAddress: {
+            houseStreet: street,
+            barangay: patientBarangay,
+            cityMunicipality: patientMunicipality,
+            province: patientProvince,
+            fullAddress
+        },
         address: {
             houseStreet: street,
-            barangay: barangay,
-            cityMunicipality: municipality,
-            province: province,
-            fullAddress: fullAddress
+            barangay: incidentBarangay,
+            cityMunicipality: incidentMunicipality,
+            province: incidentProvince,
+            fullAddress: incidentAddress || fullAddress
         },
         animalType: normalizedAnimalType,
         animalStatus: normalizedAnimalStatus,
@@ -391,13 +417,23 @@ export async function deletePatientRecord(docId) {
  * to `historyLogs`.
  */
 export async function updatePatientRecord(docId, updatedPayload, editorName) {
+    const locSummary = [
+        updatedPayload.incidentBarangay,
+        updatedPayload.incidentMunicipality,
+        updatedPayload.incidentProvince
+    ]
+        .filter(Boolean)
+        .join(', ');
+
     const payloadWithHistory = {
         ...updatedPayload,
         historyLogs: arrayUnion({
             action: 'Record Edited',
             timestamp: new Date().toISOString(),
             personnel: editorName || 'Attending Personnel',
-            details: 'Record details updated from the patient registry.'
+            details: locSummary
+                ? `Record updated from registry (Incident location: ${locSummary}).`
+                : 'Record details updated from the patient registry.'
         })
     };
 

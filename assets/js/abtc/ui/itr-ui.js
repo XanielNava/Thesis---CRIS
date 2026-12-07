@@ -1,9 +1,3 @@
-/* ==========================================================================
-   CRIS ABTC MODULE — ITR UI CONTROLLER (itr-ui.js)
-   Handles ITR Form Interactions, PEP Schedule Auto-Calculation, Mobile QR
-   Pre-Fill Population, Photo Preview, and Form Submission.
-   ========================================================================== */
-
 import {
     resolveItrFacilitySession,
     fetchPreviewRecordNumber,
@@ -68,6 +62,19 @@ document.addEventListener('DOMContentLoaded', async () => {
         return result;
     }
 
+    function computeAgeFromDob(dobStr) {
+        if (!dobStr) return null;
+        const [y, m, d] = dobStr.split('-').map(Number);
+        if (!y || !m || !d) return null;
+        const today = new Date();
+        let years = today.getFullYear() - y;
+        const hasHadBirthday =
+            (today.getMonth() + 1 > m) ||
+            (today.getMonth() + 1 === m && today.getDate() >= d);
+        if (!hasHadBirthday) years--;
+        return Math.max(years, 0);
+    }
+
     function getPillValue(name) {
         const active = document.querySelector(`.pill-group[data-name="${name}"] .pill.active`);
         return active ? active.dataset.value : '';
@@ -129,6 +136,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!baseDateVal) return;
 
         const [year, month, day] = baseDateVal.split('-').map(Number);
+        if (!year || !month || !day) return;
         const baseDate = new Date(year, month - 1, day);
         const isCategoryI = category === 'I';
 
@@ -165,6 +173,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const addr = data.address || {};
         const phicData = data.phic || {};
         const appPhic = data.philHealthMembership || {};
+        const expObj = data.exposure || {};
 
         // 1. Personal Information
         setVal('lastName', data.lastName || p.lastName);
@@ -179,16 +188,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (rawAge !== undefined && rawAge !== null && rawAge !== '') {
             setVal('age', rawAge);
         } else if (dob) {
-            const [y, m, d] = dob.split('-').map(Number);
-            if (y && m && d) {
-                const today = new Date();
-                let years = today.getFullYear() - y;
-                const hadBirthday =
-                    (today.getMonth() + 1 > m) ||
-                    (today.getMonth() + 1 === m && today.getDate() >= d);
-                if (!hadBirthday) years--;
-                setVal('age', Math.max(years, 0));
-            }
+            const computedAge = computeAgeFromDob(dob);
+            if (computedAge !== null) setVal('age', computedAge);
         }
 
         setVal('sex', data.sex || p.sex);
@@ -198,11 +199,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         setVal('spouseName', data.spouseName || p.husbandOrWife);
         setVal('parentName', data.parentName || p.fatherOrMotherName || p.guardianName);
 
-        // 2. Address
-        setVal('houseStreet', addr.houseStreet || p.streetAddress || data.houseStreet || data.street);
-        setVal('barangay', addr.barangay || p.barangay || data.barangay);
-        setVal('cityMunicipality', addr.cityMunicipality || p.municipality || data.cityMunicipality || data.municipality);
-        setVal('province', addr.province || p.province || data.province || 'Iloilo');
+        // 2. Patient Home Address
+        setVal('houseStreet', addr.houseStreet || p.streetAddress || data.patientStreet || data.houseStreet || data.street);
+        setVal('barangay', addr.barangay || p.barangay || data.patientBarangay || data.barangay);
+        setVal('cityMunicipality', addr.cityMunicipality || p.municipality || data.patientMunicipality || data.cityMunicipality);
+        setVal('province', addr.province || p.province || data.patientProvince || data.province || 'Iloilo');
 
         // 3. PhilHealth Categories
         if (phicData.categories && typeof phicData.categories === 'object') {
@@ -236,9 +237,31 @@ document.addEventListener('DOMContentLoaded', async () => {
             setPillValue('phicMembership', phicData.membership);
         }
 
-        // 4. Optional Exposure / Animal Fields (if present)
+        // 4. Exposure / Incident Location & Animal Fields
+        if (data.exposureDate || expObj.date) {
+            setVal('exposureDate', data.exposureDate || expObj.date);
+        }
+        if (data.exposureTime || expObj.time) {
+            setVal('exposureTime', data.exposureTime || expObj.time);
+        }
+        if (expObj.place || expObj.landmark || data.incidentPlace) {
+            setVal('incidentPlace', expObj.place || expObj.landmark || data.incidentPlace);
+        }
+        setVal(
+            'incidentBarangay',
+            expObj.barangay || data.incidentBarangay || data.barangay || addr.barangay || p.barangay
+        );
+        setVal(
+            'incidentMunicipality',
+            expObj.municipality || data.incidentMunicipality || data.municipality || addr.cityMunicipality || p.municipality
+        );
+        setVal(
+            'incidentProvince',
+            expObj.province || data.incidentProvince || data.province || addr.province || p.province || 'Iloilo'
+        );
+
         const animalObj = data.animal || {};
-        const rawAnimal = data.animalType || animalObj.species || animalObj.type || '';
+        const rawAnimal = data.animalType || expObj.animalType || animalObj.species || animalObj.type || '';
         if (rawAnimal && animalType) {
             const knownOption = Array.from(animalType.options).some(
                 (opt) => opt.value.toLowerCase() === rawAnimal.toLowerCase()
@@ -252,11 +275,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             toggleAnimalOther();
         }
 
-        if (data.animalStatus || animalObj.ownership) {
-            setVal('animalStatus', data.animalStatus || animalObj.ownership);
+        if (data.animalStatus || expObj.animalStatus || animalObj.ownership) {
+            setVal('animalStatus', data.animalStatus || expObj.animalStatus || animalObj.ownership);
         }
-        if (data.biteArea) {
-            setVal('biteArea', Array.isArray(data.biteArea) ? data.biteArea.join(', ') : data.biteArea);
+        if (data.biteArea || expObj.biteArea) {
+            const area = data.biteArea || expObj.biteArea;
+            setVal('biteArea', Array.isArray(area) ? area.join(', ') : area);
         }
     }
 
@@ -299,15 +323,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     // -------------------------------------------------------------------------
     if (birthdayInput && ageInput) {
         birthdayInput.addEventListener('change', () => {
-            if (!birthdayInput.value) return;
-            const [y, m, d] = birthdayInput.value.split('-').map(Number);
-            const today = new Date();
-            let years = today.getFullYear() - y;
-            const hasHadBirthday =
-                (today.getMonth() + 1 > m) ||
-                (today.getMonth() + 1 === m && today.getDate() >= d);
-            if (!hadBirthday) years--;
-            ageInput.value = Math.max(years, 0);
+            const computedAge = computeAgeFromDob(birthdayInput.value);
+            if (computedAge !== null) {
+                ageInput.value = computedAge;
+            }
         });
 
         ageInput.addEventListener('input', () => {
@@ -433,11 +452,23 @@ document.addEventListener('DOMContentLoaded', async () => {
             const suffix = getVal('suffix');
             const parsedFullName = `${lName}, ${fName}${mName ? ' ' + mName : ''}${suffix ? ' ' + suffix : ''}`.trim();
 
-            const houseStr = getVal('houseStreet');
-            const brgy = getVal('barangay');
-            const city = getVal('cityMunicipality');
-            const prov = getVal('province');
-            const parsedAddress = [houseStr, brgy, city, prov].filter(val => val !== '').join(', ');
+            // Patient home address
+            const patientStreet = getVal('houseStreet');
+            const patientBrgy = getVal('barangay');
+            const patientCity = getVal('cityMunicipality');
+            const patientProv = getVal('province');
+            const parsedPatientAddress = [patientStreet, patientBrgy, patientCity, patientProv]
+                .filter((val) => val !== '')
+                .join(', ');
+
+            // Incident / bite location (falls back to patient home address when blank)
+            const incPlace = getVal('incidentPlace');
+            const incBrgy = getVal('incidentBarangay') || patientBrgy;
+            const incMunicipality = getVal('incidentMunicipality') || patientCity;
+            const incProvince = getVal('incidentProvince') || patientProv || 'Iloilo';
+            const parsedIncidentAddress = [incPlace, incBrgy, incMunicipality, incProvince]
+                .filter((val) => val !== '')
+                .join(', ');
 
             const physicianOrders = getCheckedMap('physicianOrder');
             const pastHistory = getCheckedMap('pastHistory');
@@ -468,13 +499,30 @@ document.addEventListener('DOMContentLoaded', async () => {
                 spouseName: getVal('spouseName'),
                 parentName: getVal('parentName'),
 
-                // Address
+                // Heatmap-facing case location (prioritizes incident location, falls back to patient address)
+                streetAddress: incPlace || patientStreet,
+                barangay: incBrgy,
+                municipality: incMunicipality,
+                province: incProvince,
+                incidentBarangay: incBrgy,
+                incidentMunicipality: incMunicipality,
+                incidentProvince: incProvince,
+                incidentAddress: parsedIncidentAddress,
+
+                // Patient home address preserved explicitly
+                patientAddress: {
+                    houseStreet: patientStreet,
+                    barangay: patientBrgy,
+                    cityMunicipality: patientCity,
+                    province: patientProv,
+                    fullAddress: parsedPatientAddress
+                },
                 address: {
-                    houseStreet: houseStr,
-                    barangay: brgy,
-                    cityMunicipality: city,
-                    province: prov,
-                    fullAddress: parsedAddress
+                    houseStreet: patientStreet,
+                    barangay: incBrgy,
+                    cityMunicipality: incMunicipality,
+                    province: incProvince,
+                    fullAddress: parsedIncidentAddress || parsedPatientAddress
                 },
 
                 // PhilHealth
@@ -487,7 +535,12 @@ document.addEventListener('DOMContentLoaded', async () => {
                 exposure: {
                     date: getVal('exposureDate'),
                     time: getVal('exposureTime'),
-                    place: getVal('incidentPlace'),
+                    place: incPlace,
+                    landmark: incPlace,
+                    barangay: incBrgy,
+                    municipality: incMunicipality,
+                    province: incProvince,
+                    incidentAddress: parsedIncidentAddress,
                     animalType: selectedAnimal || "Unknown",
                     animalStatus: getVal('animalStatus'),
                     biteArea: getVal('biteArea'),
@@ -572,13 +625,5 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     if (itrForm) {
         itrForm.addEventListener('submit', handleTreatmentRecordSave);
-
-        const submitBtn = itrForm.querySelector('button[type="submit"]');
-        if (submitBtn) {
-            submitBtn.addEventListener('click', (e) => {
-                e.preventDefault();
-                handleTreatmentRecordSave(e);
-            });
-        }
     }
 });

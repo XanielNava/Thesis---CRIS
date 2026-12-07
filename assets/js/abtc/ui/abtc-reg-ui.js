@@ -1,8 +1,3 @@
-/* ==========================================================================
-   CRIS ABTC MODULE — PATIENT REGISTRY UI CONTROLLER (abtc-reg-ui.js)
-   Handles Registry Table, Record Drawer, QR Pre-Fill Queue Modal, & Facility QR
-   ========================================================================== */
-
 import {
     resolveActiveFacilitySession,
     fetchFacilityName,
@@ -60,6 +55,12 @@ const esc = (v) =>
     }[c]));
 
 function formatAddressDisplay(file) {
+    const pAddr = file.patientAddress && typeof file.patientAddress === 'object' ? file.patientAddress : null;
+    if (pAddr) {
+        if (pAddr.fullAddress) return pAddr.fullAddress;
+        const parts = [pAddr.houseStreet, pAddr.barangay, pAddr.cityMunicipality, pAddr.province].filter(Boolean);
+        if (parts.length) return parts.join(', ');
+    }
     if (file.address && typeof file.address === 'object') {
         if (file.address.fullAddress) return file.address.fullAddress;
         const parts = [
@@ -77,6 +78,19 @@ function formatAddressDisplay(file) {
         .filter(Boolean)
         .join(', ');
     return fallback || '';
+}
+
+function formatDateForInput(dateObj) {
+    const y = dateObj.getFullYear();
+    const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+    const d = String(dateObj.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+}
+
+function addDays(baseDate, days) {
+    const result = new Date(baseDate);
+    result.setDate(result.getDate() + days);
+    return result;
 }
 
 /* ==========================================================================
@@ -517,6 +531,28 @@ function getEditVal(id) {
     return $(id)?.value.trim() ?? '';
 }
 
+function syncEditScheduleCards(fromDay0Input = false) {
+    const category = getEditVal('editCategory');
+    const isCategoryI = category === 'I';
+    const baseDateVal = (fromDay0Input && getEditVal('editDay0'))
+        ? getEditVal('editDay0')
+        : (getEditVal('editConsultDateTime')?.split('T')[0] || '');
+
+    if (baseDateVal) {
+        const [y, m, d] = baseDateVal.split('-').map(Number);
+        if (y && m && d) {
+            const baseDate = new Date(y, m - 1, d);
+            PEP_DAYS.forEach((offset) => {
+                setEditVal(`editDay${offset}`, formatDateForInput(addDays(baseDate, offset)));
+            });
+        }
+    }
+
+    PEP_DAYS.forEach((offset) => {
+        $(`cardSchedDay${offset}`)?.classList.toggle('disabled', isCategoryI);
+    });
+}
+
 function renderCheckView(group, map) {
     const el = $(CHECK_CONTAINERS[group][0]);
     if (!el) return;
@@ -622,6 +658,16 @@ $('editBirthday')?.addEventListener('change', (e) => {
     setEditVal('editAge', Math.max(years, 0));
 });
 
+$('editCategory')?.addEventListener('change', () => {
+    if (isEditMode) syncEditScheduleCards(false);
+});
+$('editConsultDateTime')?.addEventListener('change', () => {
+    if (isEditMode) syncEditScheduleCards(false);
+});
+$('editDay0')?.addEventListener('change', () => {
+    if (isEditMode) syncEditScheduleCards(true);
+});
+
 function getPastHistoryMap(file) {
     if (file.pastMedicalHistory) return file.pastMedicalHistory;
     const map = {};
@@ -655,16 +701,22 @@ function openDocumentDrawer(docId) {
     toggleMode(false);
 
     const hasNameParts = !!(file.lastName || file.firstName);
+    const pAddr = file.patientAddress && typeof file.patientAddress === 'object' ? file.patientAddress : null;
     const hasAddressParts = !!(
+        pAddr?.houseStreet ||
+        pAddr?.barangay ||
+        pAddr?.cityMunicipality ||
         file.address?.houseStreet ||
-        file.address?.barangay ||
-        file.address?.cityMunicipality ||
         file.houseStreet ||
         file.barangay
     );
     const orders = getOrdersMap(file);
     const category = getCategoryCode(file);
     const schedule = file.pepScheduleDates || {};
+
+    const incBrgy = file.exposure?.barangay || file.incidentBarangay || file.barangay || '';
+    const incMuni = file.exposure?.municipality || file.incidentMunicipality || file.municipality || '';
+    const incProv = file.exposure?.province || file.incidentProvince || file.province || '';
 
     const caseId = file.itrDisplayNo || file.caseId || file.recordNo || file.patientId || file.id;
     const withUnit = (v, unit) => (v !== undefined && v !== null && v !== '' ? `${v}${unit}` : 'N/A');
@@ -703,6 +755,9 @@ function openDocumentDrawer(docId) {
     safeSetText('lblExposureDate', file.exposure?.date || file.exposureDate);
     safeSetText('lblExposureTime', file.exposure?.time || file.incidentTime);
     safeSetText('lblIncidentPlace', file.exposure?.place || file.incidentPlace);
+    safeSetText('lblIncidentBarangay', incBrgy);
+    safeSetText('lblIncidentMunicipality', incMuni);
+    safeSetText('lblIncidentProvince', incProv);
     safeSetText(
         'lblBiteArea',
         Array.isArray(file.exposure?.biteArea) ? file.exposure.biteArea.join(', ') : file.biteArea || 'N/A'
@@ -806,11 +861,11 @@ function openDocumentDrawer(docId) {
     setEditVal('editParent', file.parentName);
     setEditVal(
         'editHouseStreet',
-        file.address?.houseStreet || (hasAddressParts ? file.houseStreet : typeof file.address === 'string' ? file.address : '')
+        pAddr?.houseStreet || file.address?.houseStreet || (hasAddressParts ? file.houseStreet : typeof file.address === 'string' ? file.address : '')
     );
-    setEditVal('editBarangay', file.address?.barangay || file.barangay);
-    setEditVal('editCity', file.address?.cityMunicipality || file.cityMunicipality);
-    setEditVal('editProvince', file.address?.province || file.province);
+    setEditVal('editBarangay', pAddr?.barangay || file.address?.barangay || file.barangay);
+    setEditVal('editCity', pAddr?.cityMunicipality || file.address?.cityMunicipality || file.cityMunicipality);
+    setEditVal('editProvince', pAddr?.province || file.address?.province || file.province);
 
     renderCheckEdit('phic', file.phic?.categories);
     setEditVal('editPhicMembership', file.phic?.membership);
@@ -833,6 +888,9 @@ function openDocumentDrawer(docId) {
     setEditVal('editExposureDate', file.exposure?.date || file.exposureDate);
     setEditVal('editExposureTime', file.exposure?.time || file.incidentTime);
     setEditVal('editIncidentPlace', file.exposure?.place || file.incidentPlace);
+    setEditVal('editIncidentBarangay', incBrgy);
+    setEditVal('editIncidentMunicipality', incMuni);
+    setEditVal('editIncidentProvince', incProv);
     setEditVal(
         'editBiteArea',
         Array.isArray(file.exposure?.biteArea) ? file.exposure.biteArea.join(', ') : file.biteArea || ''
@@ -900,7 +958,13 @@ async function handleSaveRecord() {
     const brgy = getEditVal('editBarangay');
     const city = getEditVal('editCity');
     const prov = getEditVal('editProvince');
-    const parsedAddress = [houseStr, brgy, city, prov].filter(Boolean).join(', ');
+    const parsedPatientAddress = [houseStr, brgy, city, prov].filter(Boolean).join(', ');
+
+    const incPlace = getEditVal('editIncidentPlace');
+    const incBrgy = getEditVal('editIncidentBarangay') || brgy;
+    const incMuni = getEditVal('editIncidentMunicipality') || city;
+    const incProv = getEditVal('editIncidentProvince') || prov || 'Iloilo';
+    const parsedIncidentAddress = [incPlace, incBrgy, incMuni, incProv].filter(Boolean).join(', ');
 
     const animalSelect = getEditVal('editAnimalType');
     const selectedAnimal = animalSelect === 'Other' ? getEditVal('editAnimalOther') : animalSelect;
@@ -927,12 +991,27 @@ async function handleSaveRecord() {
         contactNo: getEditVal('editContact'),
         spouseName: getEditVal('editSpouse'),
         parentName: getEditVal('editParent'),
-        address: {
+        streetAddress: incPlace || houseStr,
+        barangay: incBrgy,
+        municipality: incMuni,
+        province: incProv,
+        incidentBarangay: incBrgy,
+        incidentMunicipality: incMuni,
+        incidentProvince: incProv,
+        incidentAddress: parsedIncidentAddress,
+        patientAddress: {
             houseStreet: houseStr,
             barangay: brgy,
             cityMunicipality: city,
             province: prov,
-            fullAddress: parsedAddress
+            fullAddress: parsedPatientAddress
+        },
+        address: {
+            houseStreet: houseStr,
+            barangay: incBrgy,
+            cityMunicipality: incMuni,
+            province: incProv,
+            fullAddress: parsedIncidentAddress || parsedPatientAddress
         },
         phic: {
             categories: collectCheckGroup('phic'),
@@ -953,7 +1032,12 @@ async function handleSaveRecord() {
             woundTypes: collectCheckGroup('woundType'),
             date: getEditVal('editExposureDate'),
             time: getEditVal('editExposureTime'),
-            place: getEditVal('editIncidentPlace'),
+            place: incPlace,
+            landmark: incPlace,
+            barangay: incBrgy,
+            municipality: incMuni,
+            province: incProv,
+            incidentAddress: parsedIncidentAddress,
             biteArea: biteAreaStr,
             category: categoryCode ? `Category ${categoryCode}` : 'Unclassified'
         },
