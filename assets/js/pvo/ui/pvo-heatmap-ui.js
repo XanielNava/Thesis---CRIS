@@ -1,6 +1,6 @@
 import {
     listenToProvincePopulation,
-    fetchBiteIncidentRows,
+    subscribeToBiteIncidentRows,
     fetchActiveCrisLgus,
     subscribeToSabReports
 } from '../db/pvo-heatmap-db.js';
@@ -13,7 +13,7 @@ HTMLCanvasElement.prototype.getContext = function (type, attributes) {
     return originalGetContext.call(this, type, attributes);
 };
 
-const MAP_CENTER = [10.90, 122.60];
+const MAP_CENTER = [10.7202, 122.5621];
 const MAP_ZOOM = 9;
 const FALLBACK_POPULATION = 2082616;
 const TOP_LGU_COUNT = 6;
@@ -21,6 +21,8 @@ const TOP_LGU_COUNT = 6;
 const HEAT_RADIUS_PX = 28;
 const HIT_RADIUS_PX = 14;
 const MIN_WEIGHT = 0.25;
+
+const BITE_ALIASES = new Set(['animal bite', 'animal bite incident', 'bite']);
 
 const MONTH_LONG = [
     'January', 'February', 'March', 'April', 'May', 'June',
@@ -99,6 +101,7 @@ const calendarState = {
 };
 
 let dataLoaded = false;
+let unsubscribeBites = null;
 let unsubscribeSab = null;
 
 const $ = (id) => document.getElementById(id);
@@ -124,8 +127,16 @@ function setHidden(id, hidden) {
     if (el) el.hidden = hidden;
 }
 
+function normalizeLayer(raw) {
+    const clean = normStr(raw);
+    if (BITE_ALIASES.has(clean)) return 'bite';
+    if (clean === 'sab' || clean === 'suspicious animal behavior') return 'sab';
+    if (clean === 'lgu' || clean === 'active cris lgu') return 'lgu';
+    return clean || 'all';
+}
+
 function currentLayer() {
-    return layerFilter ? layerFilter.value : 'all';
+    return layerFilter ? normalizeLayer(layerFilter.value) : 'all';
 }
 
 function currentYear() {
@@ -133,14 +144,24 @@ function currentYear() {
 }
 
 function rowLayerType(row) {
-    if (row._layerType) return row._layerType;
+    if (row._layerType) return normalizeLayer(row._layerType);
     if (row.sabCount !== undefined) return 'sab';
     return 'bite';
 }
 
+function biteCountFromRow(row) {
+    return num(
+        row['Animal Bite Incidents'] ??
+        row['Animal Bite'] ??
+        row.biteIncidents ??
+        row.totalCases ??
+        0
+    );
+}
+
 function incidentValue(row) {
     const type = rowLayerType(row);
-    if (type === 'bite') return num(row['Animal Bite Incidents']);
+    if (type === 'bite') return biteCountFromRow(row);
     if (type === 'sab') return num(row.sabCount);
     return 0;
 }
@@ -637,15 +658,20 @@ function renderLguCheckboxes() {
 }
 
 function getScopedIncidentRows(typeKey) {
+    const normalizedType = normalizeLayer(typeKey);
     const yr = currentYear();
     const selectedMuns = new Set(getVisibleLgus().map((l) => normStr(l.municipality)));
 
     let rows =
-        typeKey === 'sab'
+        normalizedType === 'sab'
             ? sabReportRows.filter((r) => num(r.sabCount) > 0).map((r) => ({ ...r, _layerType: 'sab' }))
             : biteIncidentRows
-                  .filter((r) => num(r['Animal Bite Incidents']) > 0)
-                  .map((r) => ({ ...r, _layerType: 'bite' }));
+                  .filter((r) => biteCountFromRow(r) > 0)
+                  .map((r) => ({
+                      ...r,
+                      _layerType: 'bite',
+                      incidentCategory: 'Animal Bite Incident'
+                  }));
 
     if (yr !== 'All') {
         rows = rows.filter((r) => String(r.Year) === yr);
@@ -707,7 +733,7 @@ function updateStatistics(data) {
     const layer = currentLayer();
     const biteIncidents = (data || [])
         .filter((r) => rowLayerType(r) === 'bite')
-        .reduce((s, r) => s + num(r['Animal Bite Incidents']), 0);
+        .reduce((s, r) => s + biteCountFromRow(r), 0);
 
     const incidenceRate = population > 0 ? (biteIncidents / population) * 100 : 0;
     setText('incidentsRate', `${incidenceRate.toFixed(2)}%`);
@@ -827,7 +853,7 @@ function groupByLocation(rows) {
         const type = rowLayerType(row);
         g.rows.push(row);
         g.value += incidentValue(row);
-        if (type === 'bite') g.biteTotal += num(row['Animal Bite Incidents']);
+        if (type === 'bite') g.biteTotal += biteCountFromRow(row);
         if (type === 'sab') g.sabTotal += num(row.sabCount);
     });
     return [...groups.values()];
@@ -835,13 +861,14 @@ function groupByLocation(rows) {
 
 function buildLocationPopup(loc, layer) {
     const first = loc.rows[0];
-    const title = first.Municipality || first.Address || 'Location';
+    const title = first.Address || first.Municipality || 'Location';
 
     if (layer === 'all') {
         return `
             <div class="popup-title">${esc(title)}</div>
             <dl class="popup-grid">
-                <dt>Bite incidents</dt><dd>${loc.biteTotal.toLocaleString()}</dd>
+                <dt>Municipality</dt><dd>${esc(first.Municipality || '—')}</dd>
+                <dt>Animal bite incidents</dt><dd>${loc.biteTotal.toLocaleString()}</dd>
                 <dt>SAB reports</dt><dd>${loc.sabTotal.toLocaleString()}</dd>
             </dl>`;
     }
@@ -850,6 +877,7 @@ function buildLocationPopup(loc, layer) {
         return `
             <div class="popup-title">${esc(title)}</div>
             <dl class="popup-grid">
+                <dt>Municipality</dt><dd>${esc(first.Municipality || '—')}</dd>
                 <dt>SAB reports</dt><dd>${loc.sabTotal.toLocaleString()}</dd>
             </dl>`;
     }
@@ -857,7 +885,8 @@ function buildLocationPopup(loc, layer) {
     return `
         <div class="popup-title">${esc(title)}</div>
         <dl class="popup-grid">
-            <dt>Bite incidents</dt><dd>${loc.biteTotal.toLocaleString()}</dd>
+            <dt>Municipality</dt><dd>${esc(first.Municipality || '—')}</dd>
+            <dt>Animal bite incidents</dt><dd>${loc.biteTotal.toLocaleString()}</dd>
         </dl>`;
 }
 
@@ -999,7 +1028,7 @@ function updateLegend() {
 
     const totalBites = biteIncidentRows
         .filter((r) => yr === 'All' || String(r.Year) === yr)
-        .reduce((s, r) => s + num(r['Animal Bite Incidents']), 0);
+        .reduce((s, r) => s + biteCountFromRow(r), 0);
 
     const totalSab = sabReportRows
         .filter((r) => yr === 'All' || String(r.Year) === yr)
@@ -1010,7 +1039,8 @@ function updateLegend() {
     setText('legendSabCount', totalSab.toLocaleString());
 
     document.querySelectorAll('[data-legend]').forEach((item) => {
-        item.classList.toggle('is-active', active === 'all' || active === item.dataset.legend);
+        const itemLayer = normalizeLayer(item.dataset.legend);
+        item.classList.toggle('is-active', active === 'all' || active === itemLayer);
     });
 }
 
@@ -1116,7 +1146,7 @@ function initializeControls() {
     document.querySelectorAll('[data-legend]').forEach((item) => {
         item.addEventListener('click', () => {
             if (!layerFilter) return;
-            const target = item.dataset.legend;
+            const target = normalizeLayer(item.dataset.legend);
             layerFilter.value = currentLayer() === target ? 'all' : target;
             refreshMap();
         });
@@ -1140,22 +1170,29 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     try {
-        const [bites, lgus] = await Promise.all([
-            fetchBiteIncidentRows(),
-            fetchActiveCrisLgus()
-        ]);
-        biteIncidentRows = bites || [];
-        activeCrisLgus = lgus || [];
-        dataLoaded = true;
-        populateYearOptions();
+        activeCrisLgus = (await fetchActiveCrisLgus()) || [];
         updateLguSelectionUI();
         refreshMap();
     } catch (error) {
-        console.error('PVO heatmap load error:', error);
-        dataLoaded = true;
-        setText('mapEmptyText', 'Unable to load PVO heatmap data. Please refresh.');
-        setHidden('mapEmpty', false);
+        console.error('PVO LGU load error:', error);
     }
+
+    if (unsubscribeBites) unsubscribeBites();
+    unsubscribeBites = subscribeToBiteIncidentRows(
+        (bites) => {
+            biteIncidentRows = bites || [];
+            dataLoaded = true;
+            populateYearOptions();
+            refreshMap();
+        },
+        (err) => {
+            console.error('PVO bite stream error:', err);
+            biteIncidentRows = [];
+            dataLoaded = true;
+            setText('mapEmptyText', 'Unable to load PVO heatmap data. Please refresh.');
+            setHidden('mapEmpty', false);
+        }
+    );
 
     if (unsubscribeSab) unsubscribeSab();
     unsubscribeSab = subscribeToSabReports(
