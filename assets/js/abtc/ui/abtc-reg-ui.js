@@ -3,431 +3,17 @@ import {
     fetchFacilityName,
     deriveFacilityCode,
     subscribeToFacilityPatients,
+    archivePatientRecord,
+    restorePatientRecord,
+    purgeExpiredArchivedRecords,
+    getArchiveRemainingDays,
     deletePatientRecord,
     updatePatientRecord
 } from '../db/abtc-reg-db.js';
 
 const $ = (id) => document.getElementById(id);
 
-let activeFacilityId = sessionStorage.getItem('activeFacilityId') || null;
-let activeFacilityName = sessionStorage.getItem('activeFacilityName') || 'ABTC FACILITY';
-let activeFacilityAcronym =
-    sessionStorage.getItem('activeFacilityAcronym') ||
-    sessionStorage.getItem('activeFacilityCode') ||
-    deriveFacilityCode(activeFacilityName);
-let libraryCache = [];
-let currentActiveDocId = null;
-let isEditMode = false;
-let unsubscribePatients = null;
-
-const tableBody = $('patientRegistryTableBody');
-const searchBox = $('searchRegistryInput');
-const filterExposure = $('filterExposureType');
-const filterCategory = $('filterBiteCategory');
-
-const drawer = $('recordDrawer');
-const overlay = $('drawerOverlay');
-const closeBtn = $('drawerCloseBtn');
-const closeBtnFooter = $('drawerCloseBtnFooter');
-const printBtn = $('printRecordBtn');
-const profileContainer = $('profileInfoText');
-
-const woundLightbox = $('woundLightbox');
-const lightboxImg = $('lightboxImg');
-const closeLightboxBtn = $('closeLightboxBtn');
-
-const toggleEditBtn = $('toggleEditBtn');
-const saveRecordBtn = $('saveRecordBtn');
-const modeBadge = $('drawerModeBadge');
-
-function safeSetText(id, value) {
-    const el = $(id);
-    if (el) el.innerText = value !== undefined && value !== null && value !== '' ? value : 'N/A';
-}
-
-const esc = (v) =>
-    String(v ?? '').replace(/[&<>"']/g, (c) => ({
-        '&': '&amp;',
-        '<': '&lt;',
-        '>': '&gt;',
-        '"': '&quot;',
-        "'": '&#39;'
-    }[c]));
-
-function formatAddressDisplay(file) {
-    const pAddr = file.patientAddress && typeof file.patientAddress === 'object' ? file.patientAddress : null;
-    if (pAddr) {
-        if (pAddr.fullAddress) return pAddr.fullAddress;
-        const parts = [pAddr.houseStreet, pAddr.barangay, pAddr.cityMunicipality, pAddr.province].filter(Boolean);
-        if (parts.length) return parts.join(', ');
-    }
-    if (file.address && typeof file.address === 'object') {
-        if (file.address.fullAddress) return file.address.fullAddress;
-        const parts = [
-            file.address.houseStreet,
-            file.address.barangay,
-            file.address.cityMunicipality,
-            file.address.province
-        ].filter(Boolean);
-        if (parts.length) return parts.join(', ');
-    }
-    if (typeof file.address === 'string' && file.address.trim()) {
-        return file.address.trim();
-    }
-    const fallback = [file.houseStreet, file.barangay, file.cityMunicipality || file.municipality, file.province]
-        .filter(Boolean)
-        .join(', ');
-    return fallback || '';
-}
-
-function formatDateForInput(dateObj) {
-    const y = dateObj.getFullYear();
-    const m = String(dateObj.getMonth() + 1).padStart(2, '0');
-    const d = String(dateObj.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-}
-
-function addDays(baseDate, days) {
-    const result = new Date(baseDate);
-    result.setDate(result.getDate() + days);
-    return result;
-}
-
-/* ==========================================================================
-   1. HEADER, QR PRE-FILL QUEUE MODAL, & PRINTABLE FACILITY QR MODAL
-   ========================================================================== */
-
-async function initRegistryHeader() {
-    const userRole = sessionStorage.getItem('activeDesignation') || 'Nurse';
-    const activePersonnel = sessionStorage.getItem('activePersonnelName') || 'Attending Personnel';
-
-    if (!activeFacilityName || activeFacilityName === 'ABTC FACILITY') {
-        activeFacilityName = await fetchFacilityName(activeFacilityId);
-    }
-
-    if (!activeFacilityAcronym || activeFacilityAcronym === 'ABTC') {
-        activeFacilityAcronym =
-            sessionStorage.getItem('activeFacilityAcronym') ||
-            deriveFacilityCode(activeFacilityName);
-    }
-
-    const titleElement = $('dashboardTitle');
-    if (titleElement && activeFacilityName) {
-        titleElement.innerText = `${activeFacilityName.toUpperCase()} PATIENT REGISTRY`;
-    }
-
-    const printFacilityEl = $('drawerPrintFacility');
-    if (printFacilityEl && activeFacilityName) {
-        printFacilityEl.innerText = `${activeFacilityName} — Animal Bite Treatment Center`;
-    }
-
-    if (profileContainer) {
-        profileContainer.innerHTML = `<strong>${esc(activePersonnel)}</strong><br><span>${esc(userRole)}</span>`;
-    }
-}
-
-function wireQrModals() {
-    const prefillModal = $('qrPrefillModal');
-    const posterModal = $('facilityQrPosterModal');
-
-    $('btnOpenQrPrefillModal')?.addEventListener('click', () => {
-        renderPendingPrefillModalList();
-        prefillModal?.classList.add('open');
-    });
-
-    $('btnCloseQrPrefillModal')?.addEventListener('click', () => {
-        prefillModal?.classList.remove('open');
-    });
-
-    prefillModal?.addEventListener('click', (e) => {
-        if (e.target === prefillModal) prefillModal.classList.remove('open');
-    });
-
-    $('qrPrefillListContainer')?.addEventListener('click', async (e) => {
-        const btn = e.target.closest('button[data-qr-action]');
-        if (!btn) return;
-
-        const action = btn.dataset.qrAction;
-        const docId = btn.dataset.id;
-        const patientName = btn.dataset.name || 'this patient';
-
-        if (action === 'accept') {
-            window.location.href = `itr.html?prefillId=${encodeURIComponent(docId)}`;
-        } else if (action === 'delete') {
-            if (!confirm(`Delete pre-fill form for ${patientName}? Use this if the patient will not continue with their checkup.`)) {
-                return;
-            }
-            btn.disabled = true;
-            try {
-                await deletePatientRecord(docId);
-            } catch (err) {
-                alert('Failed to delete form: ' + err.message);
-                btn.disabled = false;
-            }
-        }
-    });
-
-    $('btnOpenFacilityQrPoster')?.addEventListener('click', () => {
-        renderFacilityQrPosterContent();
-        posterModal?.classList.add('open');
-    });
-
-    $('btnCloseFacilityQrPoster')?.addEventListener('click', () => {
-        posterModal?.classList.remove('open');
-    });
-
-    $('btnCloseFacilityQrFooter')?.addEventListener('click', () => {
-        posterModal?.classList.remove('open');
-    });
-
-    posterModal?.addEventListener('click', (e) => {
-        if (e.target === posterModal) posterModal.classList.remove('open');
-    });
-
-    $('btnPrintFacilityQrPoster')?.addEventListener('click', () => {
-        const posterHtml = $('printableFacilityQrPoster')?.outerHTML || '';
-        const printWin = window.open('', '_blank', 'width=520,height=680');
-        if (!printWin) return;
-        printWin.document.write(`
-            <html>
-                <head>
-                    <title>${esc(activeFacilityName)} — Facility QR</title>
-                    <link rel="stylesheet" href="../../assets/css/abtc/abtc-reg.css">
-                </head>
-                <body style="display:flex; align-items:center; justify-content:center; min-height:100vh; margin:0; background:#fff;">
-                    <div style="max-width:380px; width:100%;">${posterHtml}</div>
-                    <script>window.onload = () => { window.print(); window.close(); };<\/script>
-                </body>
-            </html>
-        `);
-        printWin.document.close();
-    });
-}
-
-function renderFacilityQrPosterContent() {
-    const fId = activeFacilityId || sessionStorage.getItem('activeFacilityId') || 'UNASSIGNED';
-    const fName = activeFacilityName || sessionStorage.getItem('activeFacilityName') || 'ABTC Facility';
-    const fAcronym = (
-        activeFacilityAcronym ||
-        sessionStorage.getItem('activeFacilityAcronym') ||
-        sessionStorage.getItem('activeFacilityCode') ||
-        deriveFacilityCode(fName)
-    ).toUpperCase();
-
-    safeSetText('qrPosterFacilityName', fName);
-    safeSetText('qrPosterFacilityId', `${fAcronym} • Facility ID: ${fId}`);
-
-    const qrPayload = JSON.stringify({
-        system: 'CRIS-ABTC',
-        type: 'FACILITY_ITR',
-        facilityId: fId,
-        facilityAcronym: fAcronym,
-        facilityName: fName
-    });
-
-    const box = $('facilityQrImageBox');
-    if (box) {
-        const encoded = encodeURIComponent(qrPayload);
-        box.innerHTML = `<img src="https://api.qrserver.com/v1/create-qr-code/?size=210x210&data=${encoded}" alt="Facility QR Code">`;
-    }
-}
-
-function renderPendingPrefillModalList() {
-    const pendingList = libraryCache.filter((item) => item.isPending);
-    const badge = $('qrPrefillBadge');
-    const container = $('qrPrefillListContainer');
-
-    if (badge) {
-        badge.textContent = String(pendingList.length);
-        badge.hidden = pendingList.length === 0;
-    }
-
-    if (!container) return;
-
-    if (pendingList.length === 0) {
-        container.innerHTML = `
-            <div class="qr-prefill-empty">
-                <i class="fa-solid fa-inbox"></i>
-                <p>No pending patient pre-fill forms</p>
-                <span>When a patient scans your Facility QR and submits their personal info, it will appear here.</span>
-            </div>
-        `;
-        return;
-    }
-
-    container.innerHTML = pendingList
-        .map((rec) => {
-            const patientObj = rec.patient || {};
-            const addr = formatAddressDisplay(rec) || 'No address provided';
-
-            const caseTag = rec.itrDisplayNo || rec.caseId || rec.id;
-            const dobDisplay = rec.birthday || patientObj.dateOfBirth || rec.dateOfBirth || 'N/A';
-            const contactDisplay =
-                rec.contactNo || patientObj.mobileNumber || rec.mobileNumber || 'N/A';
-
-            return `
-                <div class="qr-prefill-item">
-                    <div class="qr-prefill-info">
-                        <div class="qr-prefill-name">
-                            ${esc(rec.fullName)}
-                            <span style="font-size:11px; color:#EA6113; font-weight:700; margin-left:6px;">(${esc(caseTag)})</span>
-                        </div>
-                        <div class="qr-prefill-meta">
-                            <strong>Sex / Age:</strong> ${esc(rec.sex || 'N/A')} &bull; ${esc(rec.age !== '' ? rec.age : 'N/A')} yrs &bull; <strong>DOB:</strong> ${esc(dobDisplay)}
-                        </div>
-                        <div class="qr-prefill-meta">
-                            <strong>Contact:</strong> ${esc(contactDisplay)}
-                        </div>
-                        <div class="qr-prefill-meta">
-                            <strong>Address:</strong> ${esc(addr)}
-                        </div>
-                    </div>
-                    <div class="qr-prefill-actions">
-                        <button type="button" class="btn-qr-accept" data-qr-action="accept" data-id="${esc(rec.id)}" data-name="${esc(rec.fullName)}">
-                            <i class="fa-solid fa-user-plus"></i> Add Patient
-                        </button>
-                        <button type="button" class="btn-qr-delete" data-qr-action="delete" data-id="${esc(rec.id)}" data-name="${esc(rec.fullName)}">
-                            <i class="fa-solid fa-trash"></i> Delete Form
-                        </button>
-                    </div>
-                </div>
-            `;
-        })
-        .join('');
-}
-
-/* ==========================================================================
-   2. PATIENT REGISTRY TABLE & FILTERS
-   ========================================================================== */
-
-function renderLibraryTable(dataList) {
-    if (!tableBody) return;
-    tableBody.innerHTML = '';
-
-    if (dataList.length === 0) {
-        tableBody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:#888; padding:20px;">No matching patient records found.</td></tr>`;
-        return;
-    }
-
-    dataList.forEach((record) => {
-        const row = document.createElement('tr');
-        row.className = 'clickable-req-row';
-
-        let dateString = 'N/A';
-        if (record.createdAt && record.createdAt.seconds) {
-            dateString = new Date(record.createdAt.seconds * 1000).toLocaleDateString();
-        } else if (record.consultDateTime) {
-            dateString = new Date(record.consultDateTime).toLocaleDateString();
-        } else if (record.submittedAt) {
-            dateString = new Date(record.submittedAt).toLocaleDateString();
-        } else if (record.exposureDate) {
-            dateString = new Date(record.exposureDate).toLocaleDateString();
-        }
-
-        const caseIdDisplay =
-            record.itrDisplayNo || record.caseId || record.recordNo || record.patientId || record.id;
-        const patientNameDisplay = record.fullName || 'Unknown Patient';
-        const exposureTypeDisplay = record.exposureType;
-        const categoryDisplay = record.classification;
-
-        const isPending = record.isPending;
-        const actionButtonText = isPending ? 'Process Intake' : 'View Record';
-
-        row.innerHTML = `
-            <td><strong>${esc(caseIdDisplay)}</strong> ${isPending ? '<span style="color:#f88f22; font-size:10px; font-weight:bold; margin-left:4px;">[APP PENDING]</span>' : ''}</td>
-            <td>${esc(patientNameDisplay)}</td>
-            <td>${esc(exposureTypeDisplay)}</td>
-            <td>${esc(categoryDisplay)}</td>
-            <td>${esc(dateString)}</td>
-            <td style="text-align: center;">
-                <button class="btn-enable btn-open-file" data-id="${esc(record.id)}">${actionButtonText}</button>
-                <button class="btn-disable btn-delete-file" data-id="${esc(record.id)}" data-name="${esc(patientNameDisplay)}">Delete</button>
-            </td>
-        `;
-
-        row.addEventListener('click', (e) => {
-            if (e.target.closest('button')) return;
-            if (isPending) {
-                window.location.href = `itr.html?prefillId=${record.id}`;
-            } else {
-                openDocumentDrawer(record.id);
-            }
-        });
-
-        row.querySelector('.btn-open-file')?.addEventListener('click', (e) => {
-            const targetId = e.currentTarget.getAttribute('data-id');
-            const item = libraryCache.find((r) => r.id === targetId);
-            if (item && item.isPending) {
-                window.location.href = `itr.html?prefillId=${targetId}`;
-            } else {
-                openDocumentDrawer(targetId);
-            }
-        });
-
-        row.querySelector('.btn-delete-file')?.addEventListener('click', async (e) => {
-            const targetId = e.currentTarget.getAttribute('data-id');
-            const targetName = e.currentTarget.getAttribute('data-name');
-
-            if (confirm(`Are you sure you want to delete record for ${targetName}?`)) {
-                try {
-                    await deletePatientRecord(targetId);
-                    alert('Patient record deleted successfully.');
-                } catch (err) {
-                    alert('Delete Error: ' + err.message);
-                }
-            }
-        });
-
-        tableBody.appendChild(row);
-    });
-}
-
-function executeCombinedFilters() {
-    const searchValue = searchBox ? searchBox.value.toLowerCase().trim() : '';
-    const selectedType = filterExposure ? filterExposure.value : '';
-    const selectedCategory = filterCategory ? filterCategory.value : '';
-
-    const filtered = libraryCache.filter((item) => {
-        const fullName = (item.fullName || '').toLowerCase();
-        const firstName = (item.firstName || '').toLowerCase();
-        const lastName = (item.lastName || '').toLowerCase();
-        const recordId = (
-            item.itrDisplayNo ||
-            item.caseId ||
-            item.recordNo ||
-            item.patientId ||
-            item.id ||
-            ''
-        ).toLowerCase();
-
-        const combinedNameString = `${firstName} ${lastName} ${fullName}`;
-
-        const matchesSearch =
-            !searchValue ||
-            combinedNameString.includes(searchValue) ||
-            recordId.includes(searchValue);
-        const matchesType =
-            !selectedType ||
-            (item.exposureType || '').includes(selectedType) ||
-            (item.animalType && selectedType.includes(item.animalType));
-        const matchesCategory =
-            !selectedCategory || (item.classification || '').includes(selectedCategory);
-
-        if (searchValue === '' && item.isPending) {
-            return false;
-        }
-
-        return matchesSearch && matchesType && matchesCategory;
-    });
-
-    renderLibraryTable(filtered);
-    renderPendingPrefillModalList();
-}
-
-/* ==========================================================================
-   3. RECORD VIEW / EDIT DRAWER ENGINE
-   ========================================================================== */
-
+const PEP_DAYS = [0, 3, 7, 14, 28];
 const DETAILS = [{ name: 'details', label: 'Details', type: 'text' }];
 const CONSENT = { name: 'consentBy', label: 'Consent from', type: 'text', placeholder: 'Name' };
 
@@ -520,7 +106,114 @@ const CHECK_CONTAINERS = {
     physicianOrder: ['lblOrders', 'editOrders']
 };
 
-const PEP_DAYS = [0, 3, 7, 14, 28];
+let activeFacilityId = sessionStorage.getItem('activeFacilityId') || null;
+let activeFacilityName = sessionStorage.getItem('activeFacilityName') || 'ABTC FACILITY';
+let activeFacilityAcronym =
+    sessionStorage.getItem('activeFacilityAcronym') ||
+    sessionStorage.getItem('activeFacilityCode') ||
+    deriveFacilityCode(activeFacilityName);
+
+let libraryCache = [];
+let currentActiveDocId = null;
+let isEditMode = false;
+let unsubscribePatients = null;
+let isPurgingExpired = false;
+
+const tableBody = $('patientRegistryTableBody');
+const searchBox = $('searchRegistryInput');
+const filterExposure = $('filterExposureType');
+const filterCategory = $('filterBiteCategory');
+const filterArchiveStatus = $('filterArchiveStatus');
+const btnToggleArchiveView = $('btnToggleArchiveView');
+const archiveCountBadge = $('archiveCountBadge');
+
+const drawer = $('recordDrawer');
+const overlay = $('drawerOverlay');
+const closeBtn = $('drawerCloseBtn');
+const closeBtnFooter = $('drawerCloseBtnFooter');
+const printBtn = $('printRecordBtn');
+const profileContainer = $('profileInfoText');
+
+const woundLightbox = $('woundLightbox');
+const lightboxImg = $('lightboxImg');
+const closeLightboxBtn = $('closeLightboxBtn');
+
+const toggleEditBtn = $('toggleEditBtn');
+const saveRecordBtn = $('saveRecordBtn');
+const modeBadge = $('drawerModeBadge');
+const editAnimalTypeEl = $('editAnimalType');
+const editAnimalOtherEl = $('editAnimalOther');
+
+function safeSetText(id, value) {
+    const el = $(id);
+    if (!el) return;
+    el.innerText = value !== undefined && value !== null && value !== '' ? value : 'N/A';
+}
+
+const esc = (value) =>
+    String(value ?? '').replace(/[&<>"']/g, (char) => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+    }[char]));
+
+function getPersonnelName() {
+    return sessionStorage.getItem('activePersonnelName') || 'Attending Personnel';
+}
+
+function formatAddressDisplay(file) {
+    const pAddr =
+        file.patientAddress && typeof file.patientAddress === 'object' ? file.patientAddress : null;
+    if (pAddr) {
+        if (pAddr.fullAddress) return pAddr.fullAddress;
+        const parts = [
+            pAddr.houseStreet,
+            pAddr.barangay,
+            pAddr.cityMunicipality,
+            pAddr.province
+        ].filter(Boolean);
+        if (parts.length) return parts.join(', ');
+    }
+
+    if (file.address && typeof file.address === 'object') {
+        if (file.address.fullAddress) return file.address.fullAddress;
+        const parts = [
+            file.address.houseStreet,
+            file.address.barangay,
+            file.address.cityMunicipality,
+            file.address.province
+        ].filter(Boolean);
+        if (parts.length) return parts.join(', ');
+    }
+
+    if (typeof file.address === 'string' && file.address.trim()) {
+        return file.address.trim();
+    }
+
+    return [
+        file.houseStreet,
+        file.barangay,
+        file.cityMunicipality || file.municipality,
+        file.province
+    ]
+        .filter(Boolean)
+        .join(', ');
+}
+
+function formatDateForInput(dateObj) {
+    const y = dateObj.getFullYear();
+    const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+    const d = String(dateObj.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+}
+
+function addDays(baseDate, days) {
+    const result = new Date(baseDate);
+    result.setDate(result.getDate() + days);
+    return result;
+}
 
 function setEditVal(id, value) {
     const el = $(id);
@@ -531,12 +224,434 @@ function getEditVal(id) {
     return $(id)?.value.trim() ?? '';
 }
 
+/* ==========================================================================
+   1. HEADER, QR PRE-FILL QUEUE MODAL, & PRINTABLE FACILITY QR MODAL
+   ========================================================================== */
+
+async function initRegistryHeader() {
+    const userRole = sessionStorage.getItem('activeDesignation') || 'Nurse';
+    const activePersonnel = getPersonnelName();
+
+    if (!activeFacilityName || activeFacilityName === 'ABTC FACILITY') {
+        activeFacilityName = await fetchFacilityName(activeFacilityId);
+    }
+
+    if (!activeFacilityAcronym || activeFacilityAcronym === 'ABTC') {
+        activeFacilityAcronym =
+            sessionStorage.getItem('activeFacilityAcronym') ||
+            deriveFacilityCode(activeFacilityName);
+    }
+
+    const titleElement = $('dashboardTitle');
+    if (titleElement && activeFacilityName) {
+        titleElement.innerText = `${activeFacilityName.toUpperCase()} PATIENT REGISTRY`;
+    }
+
+    const printFacilityEl = $('drawerPrintFacility');
+    if (printFacilityEl && activeFacilityName) {
+        printFacilityEl.innerText = `${activeFacilityName} — Animal Bite Treatment Center`;
+    }
+
+    if (profileContainer) {
+        profileContainer.innerHTML = `<strong>${esc(activePersonnel)}</strong><br><span>${esc(userRole)}</span>`;
+    }
+}
+
+function wireQrModals() {
+    const prefillModal = $('qrPrefillModal');
+    const posterModal = $('facilityQrPosterModal');
+
+    $('btnOpenQrPrefillModal')?.addEventListener('click', () => {
+        renderPendingPrefillModalList();
+        prefillModal?.classList.add('open');
+    });
+
+    $('btnCloseQrPrefillModal')?.addEventListener('click', () => {
+        prefillModal?.classList.remove('open');
+    });
+
+    prefillModal?.addEventListener('click', (e) => {
+        if (e.target === prefillModal) prefillModal.classList.remove('open');
+    });
+
+    $('qrPrefillListContainer')?.addEventListener('click', async (e) => {
+        const btn = e.target.closest('button[data-qr-action]');
+        if (!btn) return;
+
+        const action = btn.dataset.qrAction;
+        const docId = btn.dataset.id;
+        const patientName = btn.dataset.name || 'this patient';
+
+        if (action === 'accept') {
+            window.location.href = `itr.html?prefillId=${encodeURIComponent(docId)}`;
+            return;
+        }
+
+        if (action === 'delete') {
+            if (!confirm(`Delete pre-fill form for ${patientName}? Use this if the patient will not continue with their checkup.`)) {
+                return;
+            }
+            btn.disabled = true;
+            try {
+                await deletePatientRecord(docId);
+            } catch (err) {
+                alert('Failed to delete form: ' + err.message);
+                btn.disabled = false;
+            }
+        }
+    });
+
+    $('btnOpenFacilityQrPoster')?.addEventListener('click', () => {
+        renderFacilityQrPosterContent();
+        posterModal?.classList.add('open');
+    });
+
+    $('btnCloseFacilityQrPoster')?.addEventListener('click', () => {
+        posterModal?.classList.remove('open');
+    });
+
+    $('btnCloseFacilityQrFooter')?.addEventListener('click', () => {
+        posterModal?.classList.remove('open');
+    });
+
+    posterModal?.addEventListener('click', (e) => {
+        if (e.target === posterModal) posterModal.classList.remove('open');
+    });
+
+    $('btnPrintFacilityQrPoster')?.addEventListener('click', () => {
+        const posterHtml = $('printableFacilityQrPoster')?.outerHTML || '';
+        const printWin = window.open('', '_blank', 'width=520,height=680');
+        if (!printWin) return;
+
+        printWin.document.write(`
+            <html>
+                <head>
+                    <title>${esc(activeFacilityName)} — Facility QR</title>
+                    <link rel="stylesheet" href="../../assets/css/abtc/abtc-reg.css">
+                </head>
+                <body style="display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#fff;">
+                    <div style="max-width:380px;width:100%;">${posterHtml}</div>
+                    <script>window.onload = () => { window.print(); window.close(); };<\/script>
+                </body>
+            </html>
+        `);
+        printWin.document.close();
+    });
+}
+
+function renderFacilityQrPosterContent() {
+    const fId = activeFacilityId || sessionStorage.getItem('activeFacilityId') || 'UNASSIGNED';
+    const fName = activeFacilityName || sessionStorage.getItem('activeFacilityName') || 'ABTC Facility';
+    const fAcronym = (
+        activeFacilityAcronym ||
+        sessionStorage.getItem('activeFacilityAcronym') ||
+        sessionStorage.getItem('activeFacilityCode') ||
+        deriveFacilityCode(fName)
+    ).toUpperCase();
+
+    safeSetText('qrPosterFacilityName', fName);
+    safeSetText('qrPosterFacilityId', `${fAcronym} • Facility ID: ${fId}`);
+
+    const qrPayload = JSON.stringify({
+        system: 'CRIS-ABTC',
+        type: 'FACILITY_ITR',
+        facilityId: fId,
+        facilityAcronym: fAcronym,
+        facilityName: fName
+    });
+
+    const box = $('facilityQrImageBox');
+    if (box) {
+        const encoded = encodeURIComponent(qrPayload);
+        box.innerHTML = `<img src="https://api.qrserver.com/v1/create-qr-code/?size=210x210&data=${encoded}" alt="Facility QR Code">`;
+    }
+}
+
+function renderPendingPrefillModalList() {
+    const pendingList = libraryCache.filter((item) => !item.isArchived && item.isPending);
+    const badge = $('qrPrefillBadge');
+    const container = $('qrPrefillListContainer');
+
+    if (badge) {
+        badge.textContent = String(pendingList.length);
+        badge.hidden = pendingList.length === 0;
+    }
+
+    if (!container) return;
+
+    if (pendingList.length === 0) {
+        container.innerHTML = `
+            <div class="qr-prefill-empty">
+                <i class="fa-solid fa-inbox"></i>
+                <p>No pending patient pre-fill forms</p>
+                <span>When a patient scans your Facility QR and submits their personal info, it will appear here.</span>
+            </div>
+        `;
+        return;
+    }
+
+    container.innerHTML = pendingList
+        .map((rec) => {
+            const patientObj = rec.patient || {};
+            const addr = formatAddressDisplay(rec) || 'No address provided';
+            const caseTag = rec.itrDisplayNo || rec.caseId || rec.id;
+            const dobDisplay = rec.birthday || patientObj.dateOfBirth || rec.dateOfBirth || 'N/A';
+            const contactDisplay =
+                rec.contactNo || patientObj.mobileNumber || rec.mobileNumber || 'N/A';
+
+            return `
+                <div class="qr-prefill-item">
+                    <div class="qr-prefill-info">
+                        <div class="qr-prefill-name">
+                            ${esc(rec.fullName)}
+                            <span style="font-size:11px;color:#EA6113;font-weight:700;margin-left:6px;">(${esc(caseTag)})</span>
+                        </div>
+                        <div class="qr-prefill-meta">
+                            <strong>Sex / Age:</strong> ${esc(rec.sex || 'N/A')} &bull; ${esc(rec.age !== '' ? rec.age : 'N/A')} yrs &bull; <strong>DOB:</strong> ${esc(dobDisplay)}
+                        </div>
+                        <div class="qr-prefill-meta">
+                            <strong>Contact:</strong> ${esc(contactDisplay)}
+                        </div>
+                        <div class="qr-prefill-meta">
+                            <strong>Address:</strong> ${esc(addr)}
+                        </div>
+                    </div>
+                    <div class="qr-prefill-actions">
+                        <button type="button" class="btn-qr-accept" data-qr-action="accept" data-id="${esc(rec.id)}" data-name="${esc(rec.fullName)}">
+                            <i class="fa-solid fa-user-plus"></i> Add Patient
+                        </button>
+                        <button type="button" class="btn-qr-delete" data-qr-action="delete" data-id="${esc(rec.id)}" data-name="${esc(rec.fullName)}">
+                            <i class="fa-solid fa-trash"></i> Delete Form
+                        </button>
+                    </div>
+                </div>
+            `;
+        })
+        .join('');
+}
+
+/* ==========================================================================
+   2. PATIENT REGISTRY TABLE, 30-DAY ARCHIVE, & FILTERS
+   ========================================================================== */
+
+function getRecordDateDisplay(record) {
+    if (record.createdAt && record.createdAt.seconds) {
+        return new Date(record.createdAt.seconds * 1000).toLocaleDateString();
+    }
+    const rawDate =
+        record.consultDateTime || record.submittedAt || record.exposureDate || '';
+    return rawDate ? new Date(rawDate).toLocaleDateString() : 'N/A';
+}
+
+function getCaseIdDisplay(record) {
+    return (
+        record.itrDisplayNo ||
+        record.caseId ||
+        record.recordNo ||
+        record.patientId ||
+        record.id
+    );
+}
+
+function updateRegistrySectionHeading(isArchivedView) {
+    const titleEl = $('registryTableTitle');
+    if (!titleEl) return;
+    titleEl.innerHTML = isArchivedView
+        ? '<i class="fa-solid fa-box-archive"></i> Archived Exposure Cases (30-Day Retention)'
+        : '<i class="fa-solid fa-folder-open"></i> Registered Exposure Cases';
+}
+
+function syncArchiveControls(isArchivedView) {
+    if (filterArchiveStatus && filterArchiveStatus.value !== (isArchivedView ? 'archived' : 'active')) {
+        filterArchiveStatus.value = isArchivedView ? 'archived' : 'active';
+    }
+
+    if (btnToggleArchiveView) {
+        btnToggleArchiveView.classList.toggle('is-active', isArchivedView);
+        btnToggleArchiveView.setAttribute('aria-pressed', String(isArchivedView));
+        const labelSpan = btnToggleArchiveView.querySelector('span:first-of-type');
+        if (labelSpan) {
+            labelSpan.textContent = isArchivedView ? 'Back to Active' : '30-Day Archive';
+        }
+    }
+
+    const archivedCount = libraryCache.filter((item) => Boolean(item.isArchived)).length;
+    if (archiveCountBadge) {
+        archiveCountBadge.textContent = String(archivedCount);
+        archiveCountBadge.hidden = archivedCount === 0;
+    }
+}
+
+function renderLibraryTable(dataList, isArchivedView = false) {
+    if (!tableBody) return;
+    tableBody.innerHTML = '';
+
+    if (dataList.length === 0) {
+        const emptyMsg = isArchivedView
+            ? 'No archived patient records in the 30-day retention queue.'
+            : 'No matching patient records found.';
+        tableBody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:#888;padding:20px;">${esc(emptyMsg)}</td></tr>`;
+        return;
+    }
+
+    dataList.forEach((record) => {
+        const row = document.createElement('tr');
+        row.className = 'clickable-req-row';
+
+        const caseIdDisplay = getCaseIdDisplay(record);
+        const patientNameDisplay = record.fullName || 'Unknown Patient';
+        const isPending = !record.isArchived && record.isPending;
+        const actionButtonText = isPending ? 'Process Intake' : 'View Record';
+
+        let archiveBadgeHtml = '';
+        let actionButtonsHtml = '';
+
+        if (record.isArchived) {
+            const daysLeft = getArchiveRemainingDays(record.archiveExpiresAt);
+            const labelText = daysLeft !== null ? `${daysLeft}d left` : '30d archive';
+            const soonClass = daysLeft !== null && daysLeft <= 5 ? ' expiring-soon' : '';
+            archiveBadgeHtml = `<span class="archive-ttl-badge${soonClass}">${esc(labelText)}</span>`;
+            actionButtonsHtml = `
+                <button type="button" class="btn-enable btn-open-file" data-id="${esc(record.id)}">${actionButtonText}</button>
+                <button type="button" class="btn-restore btn-restore-file" data-id="${esc(record.id)}" data-name="${esc(patientNameDisplay)}">
+                    <i class="fa-solid fa-rotate-left"></i> Restore
+                </button>
+            `;
+        } else {
+            actionButtonsHtml = `
+                <button type="button" class="btn-enable btn-open-file" data-id="${esc(record.id)}">${actionButtonText}</button>
+                <button type="button" class="btn-archive btn-archive-file" data-id="${esc(record.id)}" data-name="${esc(patientNameDisplay)}">
+                    <i class="fa-solid fa-box-archive"></i> Archive
+                </button>
+            `;
+        }
+
+        row.innerHTML = `
+            <td>
+                <strong>${esc(caseIdDisplay)}</strong>
+                ${isPending ? '<span style="color:#f88f22;font-size:10px;font-weight:bold;margin-left:4px;">[APP PENDING]</span>' : ''}
+                ${archiveBadgeHtml}
+            </td>
+            <td>${esc(patientNameDisplay)}</td>
+            <td>${esc(record.exposureType)}</td>
+            <td>${esc(record.classification)}</td>
+            <td>${esc(getRecordDateDisplay(record))}</td>
+            <td style="text-align:center;">
+                ${actionButtonsHtml}
+            </td>
+        `;
+
+        row.addEventListener('click', (e) => {
+            if (e.target.closest('button')) return;
+            if (isPending) {
+                window.location.href = `itr.html?prefillId=${encodeURIComponent(record.id)}`;
+            } else {
+                openDocumentDrawer(record.id);
+            }
+        });
+
+        row.querySelector('.btn-open-file')?.addEventListener('click', (e) => {
+            const targetId = e.currentTarget.getAttribute('data-id');
+            const item = libraryCache.find((r) => r.id === targetId);
+            if (item && !item.isArchived && item.isPending) {
+                window.location.href = `itr.html?prefillId=${encodeURIComponent(targetId)}`;
+            } else {
+                openDocumentDrawer(targetId);
+            }
+        });
+
+        row.querySelector('.btn-archive-file')?.addEventListener('click', async (e) => {
+            const targetId = e.currentTarget.getAttribute('data-id');
+            const targetName = e.currentTarget.getAttribute('data-name');
+
+            if (!confirm(`Archive record for ${targetName}? It will remain in the 30-day archive before permanent expiration.`)) {
+                return;
+            }
+            e.currentTarget.disabled = true;
+            try {
+                await archivePatientRecord(targetId, getPersonnelName());
+            } catch (err) {
+                alert('Archive Error: ' + err.message);
+                e.currentTarget.disabled = false;
+            }
+        });
+
+        row.querySelector('.btn-restore-file')?.addEventListener('click', async (e) => {
+            const targetId = e.currentTarget.getAttribute('data-id');
+            const targetName = e.currentTarget.getAttribute('data-name');
+
+            if (!confirm(`Restore record for ${targetName} back to active registry?`)) {
+                return;
+            }
+            e.currentTarget.disabled = true;
+            try {
+                await restorePatientRecord(targetId, getPersonnelName());
+            } catch (err) {
+                alert('Restore Error: ' + err.message);
+                e.currentTarget.disabled = false;
+            }
+        });
+
+        tableBody.appendChild(row);
+    });
+}
+
+async function runExpiredArchiveCleanupIfNeeded() {
+    if (isPurgingExpired) return;
+    const isArchivedView = (filterArchiveStatus?.value || 'active') === 'archived';
+    if (!isArchivedView) return;
+
+    isPurgingExpired = true;
+    try {
+        await purgeExpiredArchivedRecords(libraryCache);
+    } finally {
+        isPurgingExpired = false;
+    }
+}
+
+function executeCombinedFilters() {
+    const isArchivedView = (filterArchiveStatus?.value || 'active') === 'archived';
+    updateRegistrySectionHeading(isArchivedView);
+    syncArchiveControls(isArchivedView);
+
+    const searchValue = searchBox ? searchBox.value.toLowerCase().trim() : '';
+    const selectedType = filterExposure ? filterExposure.value : '';
+    const selectedCategory = filterCategory ? filterCategory.value : '';
+
+    const filtered = libraryCache.filter((item) => {
+        if (Boolean(item.isArchived) !== isArchivedView) return false;
+        if (!isArchivedView && !searchValue && item.isPending) return false;
+
+        const combinedName = `${item.firstName || ''} ${item.lastName || ''} ${item.fullName || ''}`.toLowerCase();
+        const recordId = String(getCaseIdDisplay(item) || '').toLowerCase();
+
+        const matchesSearch =
+            !searchValue || combinedName.includes(searchValue) || recordId.includes(searchValue);
+        const matchesType =
+            !selectedType ||
+            (item.exposureType || '').includes(selectedType) ||
+            (item.animalType && selectedType.includes(item.animalType));
+        const matchesCategory =
+            !selectedCategory || (item.classification || '').includes(selectedCategory);
+
+        return matchesSearch && matchesType && matchesCategory;
+    });
+
+    renderLibraryTable(filtered, isArchivedView);
+    renderPendingPrefillModalList();
+    runExpiredArchiveCleanupIfNeeded();
+}
+
+/* ==========================================================================
+   3. RECORD VIEW / EDIT DRAWER ENGINE
+   ========================================================================== */
+
 function syncEditScheduleCards(fromDay0Input = false) {
-    const category = getEditVal('editCategory');
-    const isCategoryI = category === 'I';
-    const baseDateVal = (fromDay0Input && getEditVal('editDay0'))
-        ? getEditVal('editDay0')
-        : (getEditVal('editConsultDateTime')?.split('T')[0] || '');
+    const isCategoryI = getEditVal('editCategory') === 'I';
+    const baseDateVal =
+        fromDay0Input && getEditVal('editDay0')
+            ? getEditVal('editDay0')
+            : getEditVal('editConsultDateTime')?.split('T')[0] || '';
 
     if (baseDateVal) {
         const [y, m, d] = baseDateVal.split('-').map(Number);
@@ -579,16 +694,20 @@ function renderCheckView(group, map) {
         : `<span class="drawer-none">None recorded</span>`;
 }
 
-function buildFieldControl(f, value, enabled) {
+function buildFieldControl(field, value, enabled) {
     const disabled = enabled ? '' : 'disabled';
-    if (f.type === 'select') {
-        const opts = ['', ...f.options]
-            .map((o) => `<option value="${esc(o)}" ${o === value ? 'selected' : ''}>${esc(o || 'Select')}</option>`)
+    if (field.type === 'select') {
+        const options = ['', ...field.options]
+            .map(
+                (opt) =>
+                    `<option value="${esc(opt)}" ${opt === value ? 'selected' : ''}>${esc(opt || 'Select')}</option>`
+            )
             .join('');
-        return `<select data-field="${f.name}" ${disabled}>${opts}</select>`;
+        return `<select data-field="${field.name}" ${disabled}>${options}</select>`;
     }
-    const extra = f.type === 'number' ? 'step="0.1" min="0"' : '';
-    return `<input type="${f.type || 'text'}" data-field="${f.name}" value="${esc(value)}" placeholder="${esc(f.placeholder || '')}" ${extra} ${disabled}>`;
+
+    const extra = field.type === 'number' ? 'step="0.1" min="0"' : '';
+    return `<input type="${field.type || 'text'}" data-field="${field.name}" value="${esc(value)}" placeholder="${esc(field.placeholder || '')}" ${extra} ${disabled}>`;
 }
 
 function renderCheckEdit(group, map) {
@@ -605,11 +724,13 @@ function renderCheckEdit(group, map) {
                         `<label class="drawer-sub-field"><span>${esc(f.label)}</span>${buildFieldControl(f, vals[f.name], checked)}</label>`
                 )
                 .join('');
+
             return `
-            <div class="drawer-check-row" data-value="${def.key}">
-                <label class="drawer-check"><input type="checkbox" ${checked ? 'checked' : ''}><span>${esc(def.label)}</span></label>
-                ${fields ? `<div class="drawer-check-fields">${fields}</div>` : ''}
-            </div>`;
+                <div class="drawer-check-row" data-value="${def.key}">
+                    <label class="drawer-check"><input type="checkbox" ${checked ? 'checked' : ''}><span>${esc(def.label)}</span></label>
+                    ${fields ? `<div class="drawer-check-fields">${fields}</div>` : ''}
+                </div>
+            `;
         })
         .join('');
 }
@@ -638,8 +759,6 @@ Object.values(CHECK_CONTAINERS).forEach(([, editId]) => {
     });
 });
 
-const editAnimalTypeEl = $('editAnimalType');
-const editAnimalOtherEl = $('editAnimalOther');
 if (editAnimalTypeEl && editAnimalOtherEl) {
     editAnimalTypeEl.addEventListener('change', () => {
         editAnimalOtherEl.hidden = editAnimalTypeEl.value !== 'Other';
@@ -651,9 +770,11 @@ $('editBirthday')?.addEventListener('change', (e) => {
     if (!dob) return;
     const [y, m, d] = dob.split('-').map(Number);
     if (!y || !m || !d) return;
+
     const today = new Date();
     let years = today.getFullYear() - y;
-    const hadBirthday = (today.getMonth() + 1 > m) || (today.getMonth() + 1 === m && today.getDate() >= d);
+    const hadBirthday =
+        today.getMonth() + 1 > m || (today.getMonth() + 1 === m && today.getDate() >= d);
     if (!hadBirthday) years--;
     setEditVal('editAge', Math.max(years, 0));
 });
@@ -689,8 +810,126 @@ function getOrdersMap(file) {
 
 function getCategoryCode(file) {
     if (file.exposureCategory) return file.exposureCategory;
-    const m = String(file.classification || '').match(/Category (I{1,3})$/);
-    return m ? m[1] : '';
+    const match = String(file.classification || '').match(/Category (I{1,3})$/);
+    return match ? match[1] : '';
+}
+
+function formatDoseSupplySource(dose = {}) {
+    const rawSource = String(
+        dose.supplySource || dose.source || dose.stockSource || ''
+    ).toLowerCase();
+
+    if (
+        rawSource.includes('patient') ||
+        rawSource.includes('purchas') ||
+        dose.pharmacy ||
+        dose.pharmacyName ||
+        dose.supplier ||
+        dose.supplierSource
+    ) {
+        const pharmacy =
+            dose.pharmacy || dose.pharmacyName || dose.supplier || dose.supplierSource || '';
+        return pharmacy
+            ? `Patient-Purchased (${pharmacy})`
+            : 'Patient-Purchased';
+    }
+
+    if (
+        rawSource.includes('facility') ||
+        rawSource.includes('abtc') ||
+        rawSource.includes('stock') ||
+        dose.vialId ||
+        dose.stockId
+    ) {
+        return 'Facility Stock';
+    }
+
+    return 'Not specified';
+}
+
+function renderDoseHistory(file) {
+    const container = $('lblDoseHistory');
+    if (!container) return;
+
+    const rawList =
+        file.administeredDoses ||
+        file.doseHistory ||
+        file.dosesAdministered ||
+        file.pepDoses ||
+        [];
+    const doses = Array.isArray(rawList) ? rawList : [];
+
+    if (!doses.length) {
+        container.innerHTML = `<span class="drawer-none">Not specified</span>`;
+        return;
+    }
+
+    container.innerHTML = doses
+        .map((dose, idx) => {
+            const item = dose && typeof dose === 'object' ? dose : {};
+            const dayLabel =
+                item.dayLabel || item.doseDay || item.scheduleDay || `Dose #${idx + 1}`;
+            const vaccineName =
+                item.vaccineName ||
+                item.vaccineBrand ||
+                item.vaccine ||
+                item.brand ||
+                'Not specified';
+            const supplySource = formatDoseSupplySource(item);
+            const dateText =
+                item.administeredAt || item.dateGiven || item.administeredDate || item.date || '';
+
+            return `
+                <div class="dose-history-item">
+                    <div class="dose-history-top">
+                        <span>${esc(dayLabel)}</span>
+                        <span>${esc(dateText)}</span>
+                    </div>
+                    <div class="dose-history-meta">
+                        <span><strong>Vaccine:</strong> ${esc(vaccineName)}</span>
+                        <span><strong>Source:</strong> ${esc(supplySource)}</span>
+                    </div>
+                </div>
+            `;
+        })
+        .join('');
+}
+
+function renderHistoryTimeline(historyLogs) {
+    const timelineContainer = $('lblHistoryTimeline');
+    if (!timelineContainer) return;
+    timelineContainer.innerHTML = '';
+
+    if (!Array.isArray(historyLogs) || historyLogs.length === 0) {
+        timelineContainer.innerHTML = `<p style="color:var(--text-muted);font-style:italic;font-size:13px;">No activity logs recorded.</p>`;
+        return;
+    }
+
+    historyLogs.forEach((log) => {
+        const item = document.createElement('div');
+        item.className = 'history-item';
+
+        const rawTime = log.timestamp || log.createdAt || log.date || log.time;
+        let logTime = 'N/A';
+        if (rawTime) {
+            if (typeof rawTime.seconds === 'number') {
+                logTime = new Date(rawTime.seconds * 1000).toLocaleString();
+            } else {
+                const parsedDate = new Date(rawTime);
+                logTime = !isNaN(parsedDate) ? parsedDate.toLocaleString() : rawTime;
+            }
+        }
+
+        item.innerHTML = `
+            <div class="history-item-header">
+                <span class="history-item-action">${esc(log.action || log.type || 'Record Activity')}</span>
+                <span class="history-item-meta">${esc(logTime)}</span>
+            </div>
+            <div style="color:var(--text-dark);margin-top:2px;">${esc(log.details || log.description || '')}</div>
+            <div class="history-item-meta" style="margin-top:4px;font-style:italic;">By: ${esc(log.personnel || log.staff || 'System')}</div>
+        `;
+        timelineContainer.appendChild(item);
+    });
 }
 
 function openDocumentDrawer(docId) {
@@ -701,7 +940,8 @@ function openDocumentDrawer(docId) {
     toggleMode(false);
 
     const hasNameParts = !!(file.lastName || file.firstName);
-    const pAddr = file.patientAddress && typeof file.patientAddress === 'object' ? file.patientAddress : null;
+    const pAddr =
+        file.patientAddress && typeof file.patientAddress === 'object' ? file.patientAddress : null;
     const hasAddressParts = !!(
         pAddr?.houseStreet ||
         pAddr?.barangay ||
@@ -710,17 +950,17 @@ function openDocumentDrawer(docId) {
         file.houseStreet ||
         file.barangay
     );
+
     const orders = getOrdersMap(file);
     const category = getCategoryCode(file);
     const schedule = file.pepScheduleDates || {};
+    const vitals = file.vitalSigns || {};
+    const caseId = getCaseIdDisplay(file);
+    const withUnit = (v, unit) => (v !== undefined && v !== null && v !== '' ? `${v}${unit}` : 'N/A');
 
     const incBrgy = file.exposure?.barangay || file.incidentBarangay || file.barangay || '';
     const incMuni = file.exposure?.municipality || file.incidentMunicipality || file.municipality || '';
     const incProv = file.exposure?.province || file.incidentProvince || file.province || '';
-
-    const caseId = file.itrDisplayNo || file.caseId || file.recordNo || file.patientId || file.id;
-    const withUnit = (v, unit) => (v !== undefined && v !== null && v !== '' ? `${v}${unit}` : 'N/A');
-    const formattedAddress = formatAddressDisplay(file);
 
     safeSetText('drawerIdLabel', `RECORD: ${caseId}`);
     safeSetText('lblRecordNo', caseId);
@@ -735,12 +975,11 @@ function openDocumentDrawer(docId) {
     safeSetText('lblContact', file.contactNo || file.mobileNumber);
     safeSetText('lblSpouse', file.spouseName);
     safeSetText('lblParent', file.parentName);
-    safeSetText('lblAddress', formattedAddress);
+    safeSetText('lblAddress', formatAddressDisplay(file));
 
     renderCheckView('phic', file.phic?.categories);
     safeSetText('lblPhicMembership', file.phic?.membership);
 
-    const vitals = file.vitalSigns || {};
     safeSetText('lblWeight', withUnit(vitals.weightKg ?? file.weight, ' kg'));
     safeSetText('lblHeight', withUnit(vitals.heightFt ?? file.height, ' ft'));
     safeSetText('lblTemp', withUnit(vitals.tempC ?? file.temp, ' °C'));
@@ -777,17 +1016,17 @@ function openDocumentDrawer(docId) {
     if (legacyRigField) legacyRigField.hidden = !(isLegacyRecord && legacyRig);
     safeSetText('lblLegacyRig', legacyRig);
 
-    PEP_DAYS.forEach((d) => {
-        safeSetText(`lblDay${d}`, schedule[`day${d}`] || '---');
-        $(`cardSchedDay${d}`)?.classList.toggle('disabled', category === 'I');
+    PEP_DAYS.forEach((day) => {
+        safeSetText(`lblDay${day}`, schedule[`day${day}`] || '---');
+        $(`cardSchedDay${day}`)?.classList.toggle('disabled', category === 'I');
     });
 
-    let completedDosesText = 'None';
-    if (Array.isArray(file.completedDoses)) {
-        const validDoses = file.completedDoses.filter((d) => d && d.trim() !== '');
-        if (validDoses.length > 0) completedDosesText = validDoses.join(', ');
-    }
+    const completedDosesText = Array.isArray(file.completedDoses)
+        ? file.completedDoses.filter((d) => d && d.trim() !== '').join(', ') || 'None'
+        : 'None';
     safeSetText('lblCompletedDoses', completedDosesText);
+
+    renderDoseHistory(file);
 
     const imgElement = $('imgWoundPhoto');
     const noPhotoText = $('noPhotoText');
@@ -796,7 +1035,6 @@ function openDocumentDrawer(docId) {
             imgElement.src = file.woundPhotoData;
             imgElement.style.display = 'inline-block';
             noPhotoText.style.display = 'none';
-
             imgElement.onclick = () => {
                 if (woundLightbox && lightboxImg) {
                     lightboxImg.src = file.woundPhotoData;
@@ -809,46 +1047,15 @@ function openDocumentDrawer(docId) {
         }
     }
 
-    const timelineContainer = $('lblHistoryTimeline');
-    if (timelineContainer) {
-        timelineContainer.innerHTML = '';
-        if (Array.isArray(file.historyLogs) && file.historyLogs.length > 0) {
-            file.historyLogs.forEach((log) => {
-                const item = document.createElement('div');
-                item.className = 'history-item';
-
-                const rawTime = log.timestamp || log.createdAt || log.date || log.time;
-                let logTime = 'N/A';
-
-                if (rawTime) {
-                    if (typeof rawTime.seconds === 'number') {
-                        logTime = new Date(rawTime.seconds * 1000).toLocaleString();
-                    } else {
-                        const parsedDate = new Date(rawTime);
-                        logTime = !isNaN(parsedDate) ? parsedDate.toLocaleString() : rawTime;
-                    }
-                }
-
-                item.innerHTML = `
-                    <div class="history-item-header">
-                        <span class="history-item-action">${esc(log.action || log.type || 'Record Activity')}</span>
-                        <span class="history-item-meta">${esc(logTime)}</span>
-                    </div>
-                    <div style="color: var(--text-dark); margin-top: 2px;">${esc(log.details || log.description || '')}</div>
-                    <div class="history-item-meta" style="margin-top: 4px; font-style: italic;">By: ${esc(log.personnel || log.staff || 'System')}</div>
-                `;
-                timelineContainer.appendChild(item);
-            });
-        } else {
-            timelineContainer.innerHTML = `<p style="color:var(--text-muted); font-style: italic; font-size: 13px;">No activity logs recorded.</p>`;
-        }
-    }
+    renderHistoryTimeline(file.historyLogs);
 
     setEditVal('editConsultDateTime', file.consultDateTime);
     setEditVal('editPhysician', file.physician || file.recordedBy);
-
     setEditVal('editLastName', file.lastName);
-    setEditVal('editFirstName', hasNameParts ? file.firstName : file.fullName !== 'Unknown Patient' ? file.fullName : '');
+    setEditVal(
+        'editFirstName',
+        hasNameParts ? file.firstName : file.fullName !== 'Unknown Patient' ? file.fullName : ''
+    );
     setEditVal('editMiddleName', file.middleName);
     setEditVal('editSuffix', file.suffix);
     setEditVal('editBirthday', file.birthday);
@@ -861,7 +1068,9 @@ function openDocumentDrawer(docId) {
     setEditVal('editParent', file.parentName);
     setEditVal(
         'editHouseStreet',
-        pAddr?.houseStreet || file.address?.houseStreet || (hasAddressParts ? file.houseStreet : typeof file.address === 'string' ? file.address : '')
+        pAddr?.houseStreet ||
+            file.address?.houseStreet ||
+            (hasAddressParts ? file.houseStreet : typeof file.address === 'string' ? file.address : '')
     );
     setEditVal('editBarangay', pAddr?.barangay || file.address?.barangay || file.barangay);
     setEditVal('editCity', pAddr?.cityMunicipality || file.address?.cityMunicipality || file.cityMunicipality);
@@ -883,6 +1092,7 @@ function openDocumentDrawer(docId) {
     setEditVal('editAnimalType', knownAnimal || !rawAnimalType ? rawAnimalType || 'Dog' : 'Other');
     setEditVal('editAnimalOther', knownAnimal || !rawAnimalType ? '' : rawAnimalType);
     if (editAnimalOtherEl) editAnimalOtherEl.hidden = !!(knownAnimal || !rawAnimalType);
+
     setEditVal('editAnimalStatus', file.exposure?.animalStatus || file.animalStatus);
     renderCheckEdit('woundType', file.exposure?.woundTypes || file.woundTypes);
     setEditVal('editExposureDate', file.exposure?.date || file.exposureDate);
@@ -903,7 +1113,7 @@ function openDocumentDrawer(docId) {
     renderCheckEdit('physicianOrder', orders);
     setEditVal('editWoundCare', file.woundCare);
     setEditVal('editRemarks', file.remarks);
-    PEP_DAYS.forEach((d) => setEditVal(`editDay${d}`, schedule[`day${d}`]));
+    PEP_DAYS.forEach((day) => setEditVal(`editDay${day}`, schedule[`day${day}`]));
 
     if (drawer && overlay) {
         drawer.classList.add('open');
@@ -913,16 +1123,14 @@ function openDocumentDrawer(docId) {
 
 function toggleMode(forceEdit = null) {
     isEditMode = forceEdit !== null ? forceEdit : !isEditMode;
-    if (isEditMode) {
-        drawer?.classList.add('edit-mode');
-        if (modeBadge) modeBadge.innerText = 'EDIT MODE';
-        if (saveRecordBtn) saveRecordBtn.style.display = 'inline-flex';
-        if (toggleEditBtn) toggleEditBtn.innerHTML = '<i class="fa-solid fa-eye"></i> View';
-    } else {
-        drawer?.classList.remove('edit-mode');
-        if (modeBadge) modeBadge.innerText = 'VIEW MODE';
-        if (saveRecordBtn) saveRecordBtn.style.display = 'none';
-        if (toggleEditBtn) toggleEditBtn.innerHTML = '<i class="fa-solid fa-pen-to-square"></i> Edit';
+    drawer?.classList.toggle('edit-mode', isEditMode);
+
+    if (modeBadge) modeBadge.innerText = isEditMode ? 'EDIT MODE' : 'VIEW MODE';
+    if (saveRecordBtn) saveRecordBtn.style.display = isEditMode ? 'inline-flex' : 'none';
+    if (toggleEditBtn) {
+        toggleEditBtn.innerHTML = isEditMode
+            ? '<i class="fa-solid fa-eye"></i> View'
+            : '<i class="fa-solid fa-pen-to-square"></i> Edit';
     }
 }
 
@@ -943,13 +1151,14 @@ async function handleSaveRecord() {
     const fName = getEditVal('editFirstName');
     const mName = getEditVal('editMiddleName');
     const suffix = getEditVal('editSuffix');
-    const givenPart = `${fName}${mName ? ' ' + mName : ''}${suffix ? ' ' + suffix : ''}`.trim();
-    const parsedFullName = [lName, givenPart].filter(Boolean).join(', ');
 
     if (!lName || !fName) {
         alert('Last Name and First Name are required.');
         return;
     }
+
+    const givenPart = [fName, mName, suffix].filter(Boolean).join(' ');
+    const parsedFullName = [lName, givenPart].filter(Boolean).join(', ');
 
     const rawAgeStr = getEditVal('editAge');
     const parsedAge = rawAgeStr !== '' && !isNaN(Number(rawAgeStr)) ? Number(rawAgeStr) : null;
@@ -980,7 +1189,7 @@ async function handleSaveRecord() {
         lastName: lName,
         firstName: fName,
         middleName: mName,
-        suffix: suffix,
+        suffix,
         fullName: parsedFullName,
         name: parsedFullName,
         birthday: getEditVal('editBirthday') || null,
@@ -1053,12 +1262,12 @@ async function handleSaveRecord() {
         diagnosis: getEditVal('editDiagnosis'),
         exposureCategory: categoryCode,
         classification: categoryCode ? `Category ${categoryCode}` : 'Unclassified',
-        physicianOrders: physicianOrders,
+        physicianOrders,
         vaccineBrand: physicianOrders.pcecvPvrv?.brand || '',
         route: physicianOrders.pcecvPvrv?.route || '',
         woundCare: getEditVal('editWoundCare'),
         remarks: getEditVal('editRemarks'),
-        pepScheduleDates: Object.fromEntries(PEP_DAYS.map((d) => [`day${d}`, getEditVal(`editDay${d}`)]))
+        pepScheduleDates: Object.fromEntries(PEP_DAYS.map((day) => [`day${day}`, getEditVal(`editDay${day}`)]))
     };
 
     const rigOrders = [
@@ -1074,14 +1283,13 @@ async function handleSaveRecord() {
             .join(' + ');
         updatedData.rigType = rigType;
         updatedData.rigDose = rigDose;
-        updatedData.immunoglobulin = rigType ? `${rigType}${rigDose ? ' - ' + rigDose : ''}` : rigDose || 'None';
+        updatedData.immunoglobulin = rigType
+            ? `${rigType}${rigDose ? ' - ' + rigDose : ''}`
+            : rigDose || 'None';
     }
 
-    const editor = sessionStorage.getItem('activePersonnelName') || 'Attending Personnel';
-
-    if (saveRecordBtn) {
-        saveRecordBtn.disabled = true;
-    }
+    const editor = getPersonnelName();
+    if (saveRecordBtn) saveRecordBtn.disabled = true;
 
     try {
         await updatePatientRecord(currentActiveDocId, updatedData, editor);
@@ -1091,9 +1299,7 @@ async function handleSaveRecord() {
     } catch (err) {
         alert('Failed to update record: ' + err.message);
     } finally {
-        if (saveRecordBtn) {
-            saveRecordBtn.disabled = false;
-        }
+        if (saveRecordBtn) saveRecordBtn.disabled = false;
     }
 }
 
@@ -1116,10 +1322,17 @@ closeLightboxBtn?.addEventListener('click', () => {
 });
 
 saveRecordBtn?.addEventListener('click', handleSaveRecord);
-
 searchBox?.addEventListener('input', executeCombinedFilters);
 filterExposure?.addEventListener('change', executeCombinedFilters);
 filterCategory?.addEventListener('change', executeCombinedFilters);
+filterArchiveStatus?.addEventListener('change', executeCombinedFilters);
+btnToggleArchiveView?.addEventListener('click', () => {
+    const currentlyArchived = (filterArchiveStatus?.value || 'active') === 'archived';
+    if (filterArchiveStatus) {
+        filterArchiveStatus.value = currentlyArchived ? 'active' : 'archived';
+    }
+    executeCombinedFilters();
+});
 
 wireQrModals();
 

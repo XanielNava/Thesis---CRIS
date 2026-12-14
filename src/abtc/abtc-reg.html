@@ -14,563 +14,588 @@
     <link rel="stylesheet" href="../../assets/css/main/sidebar-master.css">
 </head>
 <body>
+    <script>
+        if (localStorage.getItem("sidebarCollapsed") === "true") {
+            document.documentElement.classList.add("sidebar-pre-collapsed");
+        }
+    </script>
 
-<div class="container">
-<script>
-    if (localStorage.getItem("sidebarCollapsed") === "true") {
-        document.documentElement.classList.add("sidebar-pre-collapsed");
-    }
-</script>
-<aside class="sidebar" id="sidebar">
-    <div class="sidebar-header">
-        <div class="brand-logo">
-            <img src="../../assets/images/logo-login.png" alt="CRIS Logo">
-        </div>
-        <div class="brand-info">
-            <span class="brand-title">CRIS</span>
-            <span class="brand-badge">ABTC Module</span>
-        </div>
-        <button id="sidebarToggle" class="toggle-btn" aria-label="Toggle Sidebar">
-            <svg class="chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M15 18l-6-6 6-6"/>
-            </svg>
-        </button>
-    </div>
-
-    <div class="sidebar-nav">
-        <div class="nav-group">
-            <span class="nav-label">Navigation</span>
-            <a href="abtc-home.html" class="nav-item">
-                <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-                <span class="nav-text">Home</span>
-            </a>
-            <a href="abtc-reg.html" class="nav-item active">
-                <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="7" y1="8" x2="17" y2="8"/><line x1="7" y1="12" x2="13" y2="12"/></svg>
-                <span class="nav-text">Patient Registry</span>
-            </a>
-            <a href="abtc-calendar.html" class="nav-item">
-                <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                <span class="nav-text">Dose Calendar</span>
-            </a>
-            <a href="abtc-inventory.html" class="nav-item">
-                <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
-                <span class="nav-text">Vaccine Inventory</span>
-            </a>
-        </div>
-    </div>
-
-    <div class="sidebar-footer">
-        <button type="button" id="logout-btn" class="nav-item logout-item">
-            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-            <span class="nav-text">Logout</span>
-        </button>
-    </div>
-</aside>
-
-    <!-- =====================================================
-         MAIN INTERFACE AREA
-         ===================================================== -->
-    <main class="main-content">
-
-        <!-- HEADER BANNER -->
-        <header class="header">
-            <div class="header-title">
-                <h1 id="dashboardTitle">PATIENT REGISTRY</h1>
-                <span>Master Clinical Ledger & Exposure Tracking</span>
-            </div>
-
-            <div class="user-profile-top">
-                <div class="profile-info" id="profileInfoText">
-                    <strong>Loading...</strong><br>
-                    <span>Loading...</span>
+    <div class="container">
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-header">
+                <div class="brand-logo">
+                    <img src="../../assets/images/logo-login.png" alt="CRIS Logo">
                 </div>
-                <div class="profile-icon"><i class="fa-solid fa-user-doctor"></i></div>
+                <div class="brand-info">
+                    <span class="brand-title">CRIS</span>
+                    <span class="brand-badge">ABTC Module</span>
+                </div>
+                <button id="sidebarToggle" class="toggle-btn" aria-label="Toggle Sidebar">
+                    <svg class="chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M15 18l-6-6 6-6" />
+                    </svg>
+                </button>
             </div>
-        </header>
 
-        <div class="content-grid single-layout">
-            <div class="left-column full-width-override">
+            <div class="sidebar-nav">
+                <div class="nav-group">
+                    <span class="nav-label">Navigation</span>
+                    <a href="abtc-home.html" class="nav-item">
+                        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                            <polyline points="9 22 9 12 15 12 15 22" />
+                        </svg>
+                        <span class="nav-text">Home</span>
+                    </a>
+                    <a href="abtc-reg.html" class="nav-item active">
+                        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <rect x="3" y="4" width="18" height="16" rx="2" />
+                            <line x1="7" y1="8" x2="17" y2="8" />
+                            <line x1="7" y1="12" x2="13" y2="12" />
+                        </svg>
+                        <span class="nav-text">Patient Registry</span>
+                    </a>
+                    <a href="abtc-calendar.html" class="nav-item">
+                        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+                            <line x1="16" y1="2" x2="16" y2="6" />
+                            <line x1="8" y1="2" x2="8" y2="6" />
+                            <line x1="3" y1="10" x2="21" y2="10" />
+                        </svg>
+                        <span class="nav-text">Dose Calendar</span>
+                    </a>
+                    <a href="abtc-inventory.html" class="nav-item">
+                        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+                            <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+                            <line x1="12" y1="22.08" x2="12" y2="12" />
+                        </svg>
+                        <span class="nav-text">Vaccine Inventory</span>
+                    </a>
+                </div>
+            </div>
 
-                <!-- ACTION & FILTER BAR -->
-                <div class="action-bar-registry">
-                    <div class="search-input-wrapper">
-                        <i class="fa-solid fa-magnifying-glass search-icon"></i>
-                        <input
-                            type="text"
-                            id="searchRegistryInput"
-                            placeholder="Search by patient name or ITR number..."
-                        >
+            <div class="sidebar-footer">
+                <button type="button" id="logout-btn" class="nav-item logout-item">
+                    <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                        <polyline points="16 17 21 12 16 7" />
+                        <line x1="21" y1="12" x2="9" y2="12" />
+                    </svg>
+                    <span class="nav-text">Logout</span>
+                </button>
+            </div>
+        </aside>
+
+        <!-- =====================================================
+             MAIN INTERFACE AREA
+             ===================================================== -->
+        <main class="main-content">
+            <header class="header">
+                <div class="header-title">
+                    <h1 id="dashboardTitle">PATIENT REGISTRY</h1>
+                    <span>Master Clinical Ledger &amp; Exposure Tracking</span>
+                </div>
+
+                <div class="user-profile-top">
+                    <div class="profile-info" id="profileInfoText">
+                        <strong>Loading...</strong><br>
+                        <span>Loading...</span>
                     </div>
-
-                    <select id="filterExposureType" class="registry-dropdown-filter">
-                        <option value="">All Exposure Types</option>
-                        <option value="Dog Bite">Dog Bite</option>
-                        <option value="Cat Bite">Cat Bite</option>
-                        <option value="Dog Scratch">Dog Scratch</option>
-                        <option value="Cat Scratch">Cat Scratch</option>
-                        <option value="Cat Exposure">Cat Exposure</option>
-                        <option value="Dog Exposure">Dog Exposure</option>
-                    </select>
-
-                    <select id="filterBiteCategory" class="registry-dropdown-filter">
-                        <option value="">All Categories</option>
-                        <option value="Category I">Category I</option>
-                        <option value="Category II">Category II</option>
-                        <option value="Category III">Category III</option>
-                    </select>
-
-                    <button type="button" id="btnOpenQrPrefillModal" class="btn-secondary-action">
-                        <i class="fa-solid fa-file-import"></i>
-                        <span>QR Pre-Fill Forms</span>
-                        <span id="qrPrefillBadge" class="qr-queue-badge" hidden>0</span>
-                    </button>
-
-                    <button type="button" id="btnOpenFacilityQrPoster" class="btn-outline-action">
-                        <i class="fa-solid fa-qrcode"></i>
-                        <span>Facility QR Code</span>
-                    </button>
-                    <button id="openPatientModalBtn" class="btn-primary-action" onclick="window.location.href='itr.html'">
-                        <i class="fa-solid fa-user-plus"></i> Add New Patient
-                    </button>
+                    <div class="profile-icon"><i class="fa-solid fa-user-doctor"></i></div>
                 </div>
+            </header>
 
-                <!-- PATIENT REGISTRY TABLE CARD -->
-                <div class="card full-width">
-                    <h3 class="card-title">
-                        <i class="fa-solid fa-folder-open"></i> Registered Exposure Cases
-                    </h3>
+            <div class="content-grid single-layout">
+                <div class="left-column full-width-override">
+                    <!-- ACTION & FILTER BAR -->
+ <!-- ACTION & FILTER BAR -->
+<div class="action-bar-registry">
+    <div class="search-input-wrapper">
+        <i class="fa-solid fa-magnifying-glass search-icon"></i>
+        <input
+            type="text"
+            id="searchRegistryInput"
+            placeholder="Search by patient name or ITR number..."
+        >
+    </div>
 
-                    <div class="table-container">
-                        <table class="dashboard-table">
-                            <thead>
-                                <tr>
-                                    <th>ITR no.</th>
-                                    <th>Patient Name</th>
-                                    <th>Exposure Type</th>
-                                    <th>Bite Category</th>
-                                    <th>Date Registered</th>
-                                    <th class="text-center">Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody id="patientRegistryTableBody">
-                                <!-- Dynamically streamed rows via abtc-reg-ui.js -->
-                            </tbody>
-                        </table>
+    <select id="filterExposureType" class="registry-dropdown-filter">
+        <option value="">All Exposure Types</option>
+        <option value="Dog Bite">Dog Bite</option>
+        <option value="Cat Bite">Cat Bite</option>
+        <option value="Dog Scratch">Dog Scratch</option>
+        <option value="Cat Scratch">Cat Scratch</option>
+        <option value="Cat Exposure">Cat Exposure</option>
+        <option value="Dog Exposure">Dog Exposure</option>
+    </select>
+
+    <select id="filterBiteCategory" class="registry-dropdown-filter">
+        <option value="">All Categories</option>
+        <option value="Category I">Category I</option>
+        <option value="Category II">Category II</option>
+        <option value="Category III">Category III</option>
+    </select>
+
+    <select id="filterArchiveStatus" class="registry-dropdown-filter" aria-label="Registry Record Status">
+        <option value="active" selected>Active Records</option>
+        <option value="archived">Archived (30-Day)</option>
+    </select>
+
+    <button type="button" id="btnToggleArchiveView" class="btn-outline-action" aria-pressed="false">
+        <i class="fa-solid fa-box-archive"></i>
+        <span>30-Day Archive</span>
+        <span id="archiveCountBadge" class="archive-count-badge" hidden>0</span>
+    </button>
+
+    <button type="button" id="btnOpenQrPrefillModal" class="btn-secondary-action">
+        <i class="fa-solid fa-file-import"></i>
+        <span>QR Pre-Fill Forms</span>
+        <span id="qrPrefillBadge" class="qr-queue-badge" hidden>0</span>
+    </button>
+
+    <button type="button" id="btnOpenFacilityQrPoster" class="btn-outline-action">
+        <i class="fa-solid fa-qrcode"></i>
+        <span>Facility QR Code</span>
+    </button>
+
+    <button type="button" id="openPatientModalBtn" class="btn-primary-action" onclick="window.location.href='itr.html'">
+        <i class="fa-solid fa-user-plus"></i> Add New Patient
+    </button>
+</div>
+
+                    <!-- PATIENT REGISTRY TABLE CARD -->
+                    <div class="card full-width">
+                        <h3 class="card-title" id="registryTableTitle">
+                            <i class="fa-solid fa-folder-open"></i> Registered Exposure Cases
+                        </h3>
+
+                        <div class="table-container">
+                            <table class="dashboard-table">
+                                <thead>
+                                    <tr>
+                                        <th>ITR no.</th>
+                                        <th>Patient Name</th>
+                                        <th>Exposure Type</th>
+                                        <th>Bite Category</th>
+                                        <th>Date Registered</th>
+                                        <th class="text-center">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="patientRegistryTableBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- ================= EDITABLE RECORD DRAWER ================= -->
+    <div class="drawer-overlay" id="drawerOverlay"></div>
+
+    <aside class="record-drawer" id="recordDrawer">
+        <div class="drawer-header">
+            <div>
+                <h2 id="drawerIdLabel">RECORD</h2>
+                <span class="mode-badge" id="drawerModeBadge">VIEW MODE</span>
+            </div>
+            <div class="drawer-header-actions">
+                <button class="btn-toggle-edit" id="toggleEditBtn" type="button" title="Edit Patient Record">
+                    <i class="fa-solid fa-pen-to-square"></i> Edit
+                </button>
+                <button class="drawer-close-btn" id="drawerCloseBtn" type="button">&times;</button>
+            </div>
+        </div>
+
+        <div class="drawer-print-heading">
+            <h1>Individual Treatment Record</h1>
+            <p id="drawerPrintFacility">Animal Bite Treatment Center</p>
+        </div>
+
+        <form id="drawerEditForm" onsubmit="return false;">
+            <div class="drawer-body">
+                <!-- 1. Record Details -->
+                <div class="drawer-section-title"><i class="fa-solid fa-hashtag"></i> Record Details</div>
+                <div class="drawer-field-grid">
+                    <div class="drawer-field">
+                        <label>Registry / ITR No.</label>
+                        <span id="lblRecordNo">N/A</span>
+                    </div>
+                    <div class="drawer-field">
+                        <label>Consultation Date &amp; Time (Day 0)</label>
+                        <span class="view-val" id="lblConsultDateTime">N/A</span>
+                        <input type="datetime-local" class="edit-val" id="editConsultDateTime">
+                    </div>
+                    <div class="drawer-field drawer-field-wide">
+                        <label>Attending Physician / Nurse</label>
+                        <span class="view-val" id="lblPhysician">N/A</span>
+                        <input type="text" class="edit-val" id="editPhysician">
                     </div>
                 </div>
 
+                <!-- 2. Patient's Information -->
+                <div class="drawer-section-title"><i class="fa-solid fa-user"></i> Patient's Information</div>
+                <div class="drawer-field-grid">
+                    <div class="drawer-field drawer-field-wide">
+                        <label>Full Name</label>
+                        <span class="view-val" id="lblFullName">N/A</span>
+                        <div class="edit-val edit-flex">
+                            <input type="text" id="editLastName" placeholder="Last name">
+                            <input type="text" id="editFirstName" placeholder="First name">
+                            <input type="text" id="editMiddleName" placeholder="Middle name">
+                            <input type="text" id="editSuffix" placeholder="Suffix">
+                        </div>
+                    </div>
+                    <div class="drawer-field">
+                        <label>Birthday</label>
+                        <span class="view-val" id="lblBirthday">N/A</span>
+                        <input type="date" class="edit-val" id="editBirthday">
+                    </div>
+                    <div class="drawer-field">
+                        <label>Age / Sex</label>
+                        <span class="view-val" id="lblAgeSex">N/A</span>
+                        <div class="edit-val edit-flex">
+                            <input type="number" id="editAge" min="0" max="120" placeholder="Age">
+                            <select id="editSex">
+                                <option value="Male">Male</option>
+                                <option value="Female">Female</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="drawer-field">
+                        <label>Civil Status</label>
+                        <span class="view-val" id="lblCivilStatus">N/A</span>
+                        <select class="edit-val" id="editCivilStatus">
+                            <option value="">Select</option>
+                            <option value="Single">Single</option>
+                            <option value="Married">Married</option>
+                            <option value="Widowed">Widowed</option>
+                            <option value="Separated">Separated</option>
+                        </select>
+                    </div>
+                    <div class="drawer-field">
+                        <label>Religion</label>
+                        <span class="view-val" id="lblReligion">N/A</span>
+                        <input type="text" class="edit-val" id="editReligion">
+                    </div>
+                    <div class="drawer-field">
+                        <label>Contact No.</label>
+                        <span class="view-val" id="lblContact">N/A</span>
+                        <input type="tel" class="edit-val" id="editContact">
+                    </div>
+                    <div class="drawer-field">
+                        <label>Husband / Wife</label>
+                        <span class="view-val" id="lblSpouse">N/A</span>
+                        <input type="text" class="edit-val" id="editSpouse">
+                    </div>
+                    <div class="drawer-field">
+                        <label>Father / Mother's Name</label>
+                        <span class="view-val" id="lblParent">N/A</span>
+                        <input type="text" class="edit-val" id="editParent">
+                    </div>
+                    <div class="drawer-field drawer-field-wide">
+                        <label>Home Address</label>
+                        <span class="view-val" id="lblAddress">N/A</span>
+                        <div class="edit-val edit-flex">
+                            <input type="text" id="editHouseStreet" placeholder="House no. / Street">
+                            <input type="text" id="editBarangay" placeholder="Barangay">
+                            <input type="text" id="editCity" placeholder="City / Municipality">
+                            <input type="text" id="editProvince" placeholder="Province">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="drawer-subtitle">PhilHealth (PHIC) Membership</div>
+                <div class="drawer-field-grid">
+                    <div class="drawer-field drawer-field-wide">
+                        <label>PHIC Category</label>
+                        <div class="view-val" id="lblPhic"></div>
+                        <div class="edit-val drawer-check-list" id="editPhic"></div>
+                    </div>
+                    <div class="drawer-field">
+                        <label>Membership</label>
+                        <span class="view-val" id="lblPhicMembership">N/A</span>
+                        <select class="edit-val" id="editPhicMembership">
+                            <option value="None">None</option>
+                            <option value="Member">Member</option>
+                            <option value="Dependent">Dependent</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- 3. Vital Signs -->
+                <div class="drawer-section-title"><i class="fa-solid fa-heart-pulse"></i> Vital Signs</div>
+                <div class="drawer-field-grid">
+                    <div class="drawer-field">
+                        <label>Weight (kg)</label>
+                        <span class="view-val" id="lblWeight">N/A</span>
+                        <input type="number" step="0.1" class="edit-val" id="editWeight">
+                    </div>
+                    <div class="drawer-field">
+                        <label>Height (ft)</label>
+                        <span class="view-val" id="lblHeight">N/A</span>
+                        <input type="number" step="0.01" class="edit-val" id="editHeight">
+                    </div>
+                    <div class="drawer-field">
+                        <label>Temperature (&deg;C)</label>
+                        <span class="view-val" id="lblTemp">N/A</span>
+                        <input type="number" step="0.1" class="edit-val" id="editTemp">
+                    </div>
+                    <div class="drawer-field">
+                        <label>Pulse Rate (bpm)</label>
+                        <span class="view-val" id="lblPulse">N/A</span>
+                        <input type="number" class="edit-val" id="editPulse">
+                    </div>
+                    <div class="drawer-field">
+                        <label>Resp. Rate (cpm)</label>
+                        <span class="view-val" id="lblResp">N/A</span>
+                        <input type="number" class="edit-val" id="editResp">
+                    </div>
+                    <div class="drawer-field">
+                        <label>Blood Pressure</label>
+                        <span class="view-val" id="lblBp">N/A</span>
+                        <input type="text" class="edit-val" id="editBp" placeholder="120/80">
+                    </div>
+                    <div class="drawer-field">
+                        <label>O2 Saturation (%)</label>
+                        <span class="view-val" id="lblO2">N/A</span>
+                        <input type="number" class="edit-val" id="editO2">
+                    </div>
+                </div>
+
+                <!-- 4. Chief Complaint - Nature of Incident -->
+                <div class="drawer-section-title"><i class="fa-solid fa-paw"></i> Chief Complaint &mdash; Nature of Incident</div>
+                <div class="drawer-field-grid">
+                    <div class="drawer-field">
+                        <label>Specie</label>
+                        <span class="view-val" id="lblAnimalType">N/A</span>
+                        <div class="edit-val">
+                            <select id="editAnimalType">
+                                <option value="Dog">Dog</option>
+                                <option value="Cat">Cat</option>
+                                <option value="Other">Others</option>
+                            </select>
+                            <input type="text" id="editAnimalOther" placeholder="Specify animal" hidden>
+                        </div>
+                    </div>
+                    <div class="drawer-field">
+                        <label>Status of Animal</label>
+                        <span class="view-val" id="lblAnimalStatus">N/A</span>
+                        <input type="text" class="edit-val" id="editAnimalStatus">
+                    </div>
+                    <div class="drawer-field drawer-field-wide">
+                        <label>Type of Wound</label>
+                        <div class="view-val" id="lblWoundTypes"></div>
+                        <div class="edit-val drawer-check-list" id="editWoundTypes"></div>
+                    </div>
+                    <div class="drawer-field">
+                        <label>Date of Incident</label>
+                        <span class="view-val" id="lblExposureDate">N/A</span>
+                        <input type="date" class="edit-val" id="editExposureDate">
+                    </div>
+                    <div class="drawer-field">
+                        <label>Time of Incident</label>
+                        <span class="view-val" id="lblExposureTime">N/A</span>
+                        <input type="time" class="edit-val" id="editExposureTime">
+                    </div>
+                    <div class="drawer-field drawer-field-wide">
+                        <label>Place / Landmark of Incident</label>
+                        <span class="view-val" id="lblIncidentPlace">N/A</span>
+                        <input type="text" class="edit-val" id="editIncidentPlace" placeholder="e.g., In front of the house, purok/street">
+                    </div>
+                    <div class="drawer-field">
+                        <label>Incident Barangay (Heatmap)</label>
+                        <span class="view-val" id="lblIncidentBarangay">N/A</span>
+                        <input type="text" class="edit-val" id="editIncidentBarangay" placeholder="Barangay where incident occurred">
+                    </div>
+                    <div class="drawer-field">
+                        <label>Incident City / Municipality (Heatmap)</label>
+                        <span class="view-val" id="lblIncidentMunicipality">N/A</span>
+                        <input type="text" class="edit-val" id="editIncidentMunicipality" placeholder="City or municipality where incident occurred">
+                    </div>
+                    <div class="drawer-field">
+                        <label>Incident Province</label>
+                        <span class="view-val" id="lblIncidentProvince">N/A</span>
+                        <input type="text" class="edit-val" id="editIncidentProvince" placeholder="e.g., Iloilo">
+                    </div>
+                    <div class="drawer-field">
+                        <label>Site of Bite</label>
+                        <span class="view-val" id="lblBiteArea">N/A</span>
+                        <input type="text" class="edit-val" id="editBiteArea">
+                    </div>
+                </div>
+
+                <!-- 5. Past Medical History -->
+                <div class="drawer-section-title"><i class="fa-solid fa-notes-medical"></i> Past Medical History</div>
+                <div class="drawer-field-grid">
+                    <div class="drawer-field drawer-field-wide">
+                        <div class="view-val" id="lblPastHistory"></div>
+                        <div class="edit-val drawer-check-list" id="editPastHistory"></div>
+                    </div>
+                </div>
+
+                <!-- 6. Orders & Treatment Given -->
+                <div class="drawer-section-title"><i class="fa-solid fa-user-doctor"></i> Orders &amp; Treatment Given</div>
+                <div class="drawer-field-grid">
+                    <div class="drawer-field">
+                        <label>Diagnosis</label>
+                        <span class="view-val" id="lblDiagnosis">N/A</span>
+                        <input type="text" class="edit-val" id="editDiagnosis">
+                    </div>
+                    <div class="drawer-field">
+                        <label>Category of Exposure</label>
+                        <span class="view-val" id="lblCategory">N/A</span>
+                        <select class="edit-val" id="editCategory">
+                            <option value="">Unclassified</option>
+                            <option value="I">Category I</option>
+                            <option value="II">Category II</option>
+                            <option value="III">Category III</option>
+                        </select>
+                    </div>
+                    <div class="drawer-field drawer-field-wide">
+                        <label>Orders and Treatment Given</label>
+                        <div class="view-val" id="lblOrders"></div>
+                        <div class="edit-val drawer-check-list" id="editOrders"></div>
+                    </div>
+                    <div class="drawer-field drawer-field-wide" id="legacyRigField" hidden>
+                        <label>Immunoglobulin (earlier record)</label>
+                        <span id="lblLegacyRig">None</span>
+                    </div>
+                    <div class="drawer-field drawer-field-wide">
+                        <label>Wound Care / Initial Management</label>
+                        <span class="view-val" id="lblWoundCare">N/A</span>
+                        <textarea class="edit-val" id="editWoundCare" rows="2"></textarea>
+                    </div>
+                    <div class="drawer-field drawer-field-wide">
+                        <label>Other Orders / Remarks</label>
+                        <span class="view-val" id="lblRemarks">None</span>
+                        <textarea class="edit-val" id="editRemarks" rows="2"></textarea>
+                    </div>
+                </div>
+
+                <div class="drawer-subtitle">Vaccination Schedule</div>
+                <div class="drawer-schedule-grid">
+                    <div class="drawer-schedule-card" id="cardSchedDay0">
+                        <span class="day-title">Day 0</span>
+                        <strong class="view-val" id="lblDay0">---</strong>
+                        <input type="date" class="edit-val" id="editDay0">
+                    </div>
+                    <div class="drawer-schedule-card" id="cardSchedDay3">
+                        <span class="day-title">Day 3</span>
+                        <strong class="view-val" id="lblDay3">---</strong>
+                        <input type="date" class="edit-val" id="editDay3">
+                    </div>
+                    <div class="drawer-schedule-card" id="cardSchedDay7">
+                        <span class="day-title">Day 7</span>
+                        <strong class="view-val" id="lblDay7">---</strong>
+                        <input type="date" class="edit-val" id="editDay7">
+                    </div>
+                    <div class="drawer-schedule-card" id="cardSchedDay14">
+                        <span class="day-title">Day 14</span>
+                        <strong class="view-val" id="lblDay14">---</strong>
+                        <input type="date" class="edit-val" id="editDay14">
+                    </div>
+                    <div class="drawer-schedule-card" id="cardSchedDay28">
+                        <span class="day-title">Day 28</span>
+                        <strong class="view-val" id="lblDay28">---</strong>
+                        <input type="date" class="edit-val" id="editDay28">
+                    </div>
+                </div>
+                <div class="drawer-field-grid">
+                    <div class="drawer-field drawer-field-wide">
+                        <label>Completed Doses</label>
+                        <span id="lblCompletedDoses">None</span>
+                    </div>
+                    <div class="drawer-field drawer-field-wide">
+                        <label>Administered Dose History</label>
+                        <div id="lblDoseHistory" class="drawer-dose-history">
+                            <span class="drawer-none">Not specified</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 7. Wound Photo -->
+                <div class="drawer-section-title"><i class="fa-solid fa-camera"></i> Photo Documentation of Wound</div>
+                <div class="drawer-photo-frame" id="lblPhotoFrame">
+                    <p id="noPhotoText" class="drawer-photo-empty">No assessment photo linked.</p>
+                    <img id="imgWoundPhoto" class="drawer-photo-img" src="" alt="Wound Photo">
+                </div>
+
+                <!-- 8. Case Revision & Activity History -->
+                <div class="drawer-section-title"><i class="fa-solid fa-clock-rotate-left"></i> Case Revision &amp; Activity History</div>
+                <div class="history-timeline" id="lblHistoryTimeline"></div>
+
+                <div class="drawer-sig-row">
+                    <div class="drawer-sig-box">Attending Personnel</div>
+                    <div class="drawer-sig-box">Patient / Guardian Signature</div>
+                </div>
             </div>
-        </div>
 
-    </main>
-
-</div>
-
-<!-- ================= EDITABLE RECORD DRAWER ================= -->
-<div class="drawer-overlay" id="drawerOverlay"></div>
-
-<aside class="record-drawer" id="recordDrawer">
-
-    <div class="drawer-header">
-        <div>
-            <h2 id="drawerIdLabel">RECORD</h2>
-            <span class="mode-badge" id="drawerModeBadge">VIEW MODE</span>
-        </div>
-        <div class="drawer-header-actions">
-            <button class="btn-toggle-edit" id="toggleEditBtn" type="button" title="Edit Patient Record">
-                <i class="fa-solid fa-pen-to-square"></i> Edit
-            </button>
-            <button class="drawer-close-btn" id="drawerCloseBtn" type="button">&times;</button>
-        </div>
-    </div>
-
-    <div class="drawer-print-heading">
-        <h1>Individual Treatment Record</h1>
-        <p id="drawerPrintFacility">Animal Bite Treatment Center</p>
-    </div>
-
-    <form id="drawerEditForm" onsubmit="return false;">
-        <div class="drawer-body">
-
-    <!-- 1. Record Details (ITR top strip) -->
-    <div class="drawer-section-title"><i class="fa-solid fa-hashtag"></i> Record Details</div>
-    <div class="drawer-field-grid">
-        <div class="drawer-field">
-            <label>Registry / ITR No.</label>
-            <span id="lblRecordNo">N/A</span>
-        </div>
-        <div class="drawer-field">
-            <label>Consultation Date &amp; Time (Day 0)</label>
-            <span class="view-val" id="lblConsultDateTime">N/A</span>
-            <input type="datetime-local" class="edit-val" id="editConsultDateTime">
-        </div>
-        <div class="drawer-field drawer-field-wide">
-            <label>Attending Physician / Nurse</label>
-            <span class="view-val" id="lblPhysician">N/A</span>
-            <input type="text" class="edit-val" id="editPhysician">
-        </div>
-    </div>
-
-    <!-- 2. Patient's Information -->
-    <div class="drawer-section-title"><i class="fa-solid fa-user"></i> Patient's Information</div>
-    <div class="drawer-field-grid">
-        <div class="drawer-field drawer-field-wide">
-            <label>Full Name</label>
-            <span class="view-val" id="lblFullName">N/A</span>
-            <div class="edit-val edit-flex">
-                <input type="text" id="editLastName" placeholder="Last name">
-                <input type="text" id="editFirstName" placeholder="First name">
-                <input type="text" id="editMiddleName" placeholder="Middle name">
-                <input type="text" id="editSuffix" placeholder="Suffix">
+            <div class="drawer-footer">
+                <button type="button" class="btn-disable" id="drawerCloseBtnFooter">Close</button>
+                <button type="button" class="btn-enable" id="printRecordBtn"><i class="fa-solid fa-print"></i> Print Record</button>
+                <button type="button" class="btn-primary-action" id="saveRecordBtn"><i class="fa-solid fa-floppy-disk"></i> Save Changes</button>
             </div>
-        </div>
-        <div class="drawer-field">
-            <label>Birthday</label>
-            <span class="view-val" id="lblBirthday">N/A</span>
-            <input type="date" class="edit-val" id="editBirthday">
-        </div>
-        <div class="drawer-field">
-            <label>Age / Sex</label>
-            <span class="view-val" id="lblAgeSex">N/A</span>
-            <div class="edit-val edit-flex">
-                <input type="number" id="editAge" min="0" max="120" placeholder="Age">
-                <select id="editSex">
-                    <option value="Male">Male</option>
-                    <option value="Female">Female</option>
-                </select>
-            </div>
-        </div>
-        <div class="drawer-field">
-            <label>Civil Status</label>
-            <span class="view-val" id="lblCivilStatus">N/A</span>
-            <select class="edit-val" id="editCivilStatus">
-                <option value="">Select</option>
-                <option value="Single">Single</option>
-                <option value="Married">Married</option>
-                <option value="Widowed">Widowed</option>
-                <option value="Separated">Separated</option>
-            </select>
-        </div>
-        <div class="drawer-field">
-            <label>Religion</label>
-            <span class="view-val" id="lblReligion">N/A</span>
-            <input type="text" class="edit-val" id="editReligion">
-        </div>
-        <div class="drawer-field">
-            <label>Contact No.</label>
-            <span class="view-val" id="lblContact">N/A</span>
-            <input type="tel" class="edit-val" id="editContact">
-        </div>
-        <div class="drawer-field">
-            <label>Husband / Wife</label>
-            <span class="view-val" id="lblSpouse">N/A</span>
-            <input type="text" class="edit-val" id="editSpouse">
-        </div>
-        <div class="drawer-field">
-            <label>Father / Mother's Name</label>
-            <span class="view-val" id="lblParent">N/A</span>
-            <input type="text" class="edit-val" id="editParent">
-        </div>
-        <div class="drawer-field drawer-field-wide">
-            <label>Home Address</label>
-            <span class="view-val" id="lblAddress">N/A</span>
-            <div class="edit-val edit-flex">
-                <input type="text" id="editHouseStreet" placeholder="House no. / Street">
-                <input type="text" id="editBarangay" placeholder="Barangay">
-                <input type="text" id="editCity" placeholder="City / Municipality">
-                <input type="text" id="editProvince" placeholder="Province">
-            </div>
-        </div>
-    </div>
+        </form>
+    </aside>
 
-    <div class="drawer-subtitle">PhilHealth (PHIC) Membership</div>
-    <div class="drawer-field-grid">
-        <div class="drawer-field drawer-field-wide">
-            <label>PHIC Category</label>
-            <div class="view-val" id="lblPhic"></div>
-            <div class="edit-val drawer-check-list" id="editPhic"></div>
-        </div>
-        <div class="drawer-field">
-            <label>Membership</label>
-            <span class="view-val" id="lblPhicMembership">N/A</span>
-            <select class="edit-val" id="editPhicMembership">
-                <option value="None">None</option>
-                <option value="Member">Member</option>
-                <option value="Dependent">Dependent</option>
-            </select>
-        </div>
-    </div>
-
-    <!-- 3. Vital Signs -->
-    <div class="drawer-section-title"><i class="fa-solid fa-heart-pulse"></i> Vital Signs</div>
-    <div class="drawer-field-grid">
-        <div class="drawer-field">
-            <label>Weight (kg)</label>
-            <span class="view-val" id="lblWeight">N/A</span>
-            <input type="number" step="0.1" class="edit-val" id="editWeight">
-        </div>
-        <div class="drawer-field">
-            <label>Height (ft)</label>
-            <span class="view-val" id="lblHeight">N/A</span>
-            <input type="number" step="0.01" class="edit-val" id="editHeight">
-        </div>
-        <div class="drawer-field">
-            <label>Temperature (&deg;C)</label>
-            <span class="view-val" id="lblTemp">N/A</span>
-            <input type="number" step="0.1" class="edit-val" id="editTemp">
-        </div>
-        <div class="drawer-field">
-            <label>Pulse Rate (bpm)</label>
-            <span class="view-val" id="lblPulse">N/A</span>
-            <input type="number" class="edit-val" id="editPulse">
-        </div>
-        <div class="drawer-field">
-            <label>Resp. Rate (cpm)</label>
-            <span class="view-val" id="lblResp">N/A</span>
-            <input type="number" class="edit-val" id="editResp">
-        </div>
-        <div class="drawer-field">
-            <label>Blood Pressure</label>
-            <span class="view-val" id="lblBp">N/A</span>
-            <input type="text" class="edit-val" id="editBp" placeholder="120/80">
-        </div>
-        <div class="drawer-field">
-            <label>O2 Saturation (%)</label>
-            <span class="view-val" id="lblO2">N/A</span>
-            <input type="number" class="edit-val" id="editO2">
-        </div>
-    </div>
-
-    <!-- 4. Chief Complaint - Nature of Incident -->
-    <div class="drawer-section-title"><i class="fa-solid fa-paw"></i> Chief Complaint &mdash; Nature of Incident</div>
-    <div class="drawer-field-grid">
-        <div class="drawer-field">
-            <label>Specie</label>
-            <span class="view-val" id="lblAnimalType">N/A</span>
-            <div class="edit-val">
-                <select id="editAnimalType">
-                    <option value="Dog">Dog</option>
-                    <option value="Cat">Cat</option>
-                    <option value="Other">Others</option>
-                </select>
-                <input type="text" id="editAnimalOther" placeholder="Specify animal" hidden>
-            </div>
-        </div>
-        <div class="drawer-field">
-            <label>Status of Animal</label>
-            <span class="view-val" id="lblAnimalStatus">N/A</span>
-            <input type="text" class="edit-val" id="editAnimalStatus">
-        </div>
-        <div class="drawer-field drawer-field-wide">
-            <label>Type of Wound</label>
-            <div class="view-val" id="lblWoundTypes"></div>
-            <div class="edit-val drawer-check-list" id="editWoundTypes"></div>
-        </div>
-        <div class="drawer-field">
-            <label>Date of Incident</label>
-            <span class="view-val" id="lblExposureDate">N/A</span>
-            <input type="date" class="edit-val" id="editExposureDate">
-        </div>
-        <div class="drawer-field">
-            <label>Time of Incident</label>
-            <span class="view-val" id="lblExposureTime">N/A</span>
-            <input type="time" class="edit-val" id="editExposureTime">
-        </div>
-        <div class="drawer-field drawer-field-wide">
-            <label>Place / Landmark of Incident</label>
-            <span class="view-val" id="lblIncidentPlace">N/A</span>
-            <input type="text" class="edit-val" id="editIncidentPlace" placeholder="e.g., In front of the house, purok/street">
-        </div>
-        <div class="drawer-field">
-            <label>Incident Barangay (Heatmap)</label>
-            <span class="view-val" id="lblIncidentBarangay">N/A</span>
-            <input type="text" class="edit-val" id="editIncidentBarangay" placeholder="Barangay where incident occurred">
-        </div>
-        <div class="drawer-field">
-            <label>Incident City / Municipality (Heatmap)</label>
-            <span class="view-val" id="lblIncidentMunicipality">N/A</span>
-            <input type="text" class="edit-val" id="editIncidentMunicipality" placeholder="City or municipality where incident occurred">
-        </div>
-        <div class="drawer-field">
-            <label>Incident Province</label>
-            <span class="view-val" id="lblIncidentProvince">N/A</span>
-            <input type="text" class="edit-val" id="editIncidentProvince" placeholder="e.g., Iloilo">
-        </div>
-        <div class="drawer-field">
-            <label>Site of Bite</label>
-            <span class="view-val" id="lblBiteArea">N/A</span>
-            <input type="text" class="edit-val" id="editBiteArea">
-        </div>
-    </div>
-
-    <!-- 5. Past Medical History -->
-    <div class="drawer-section-title"><i class="fa-solid fa-notes-medical"></i> Past Medical History</div>
-    <div class="drawer-field-grid">
-        <div class="drawer-field drawer-field-wide">
-            <div class="view-val" id="lblPastHistory"></div>
-            <div class="edit-val drawer-check-list" id="editPastHistory"></div>
-        </div>
-    </div>
-
-    <!-- 6. Orders & Treatment Given -->
-    <div class="drawer-section-title"><i class="fa-solid fa-user-doctor"></i> Orders &amp; Treatment Given</div>
-    <div class="drawer-field-grid">
-        <div class="drawer-field">
-            <label>Diagnosis</label>
-            <span class="view-val" id="lblDiagnosis">N/A</span>
-            <input type="text" class="edit-val" id="editDiagnosis">
-        </div>
-        <div class="drawer-field">
-            <label>Category of Exposure</label>
-            <span class="view-val" id="lblCategory">N/A</span>
-            <select class="edit-val" id="editCategory">
-                <option value="">Unclassified</option>
-                <option value="I">Category I</option>
-                <option value="II">Category II</option>
-                <option value="III">Category III</option>
-            </select>
-        </div>
-        <div class="drawer-field drawer-field-wide">
-            <label>Orders and Treatment Given</label>
-            <div class="view-val" id="lblOrders"></div>
-            <div class="edit-val drawer-check-list" id="editOrders"></div>
-        </div>
-        <div class="drawer-field drawer-field-wide" id="legacyRigField" hidden>
-            <label>Immunoglobulin (earlier record)</label>
-            <span id="lblLegacyRig">None</span>
-        </div>
-        <div class="drawer-field drawer-field-wide">
-            <label>Wound Care / Initial Management</label>
-            <span class="view-val" id="lblWoundCare">N/A</span>
-            <textarea class="edit-val" id="editWoundCare" rows="2"></textarea>
-        </div>
-        <div class="drawer-field drawer-field-wide">
-            <label>Other Orders / Remarks</label>
-            <span class="view-val" id="lblRemarks">None</span>
-            <textarea class="edit-val" id="editRemarks" rows="2"></textarea>
-        </div>
-    </div>
-
-    <div class="drawer-subtitle">Vaccination Schedule</div>
-    <div class="drawer-schedule-grid">
-        <div class="drawer-schedule-card" id="cardSchedDay0">
-            <span class="day-title">Day 0</span>
-            <strong class="view-val" id="lblDay0">---</strong>
-            <input type="date" class="edit-val" id="editDay0">
-        </div>
-        <div class="drawer-schedule-card" id="cardSchedDay3">
-            <span class="day-title">Day 3</span>
-            <strong class="view-val" id="lblDay3">---</strong>
-            <input type="date" class="edit-val" id="editDay3">
-        </div>
-        <div class="drawer-schedule-card" id="cardSchedDay7">
-            <span class="day-title">Day 7</span>
-            <strong class="view-val" id="lblDay7">---</strong>
-            <input type="date" class="edit-val" id="editDay7">
-        </div>
-        <div class="drawer-schedule-card" id="cardSchedDay14">
-            <span class="day-title">Day 14</span>
-            <strong class="view-val" id="lblDay14">---</strong>
-            <input type="date" class="edit-val" id="editDay14">
-        </div>
-        <div class="drawer-schedule-card" id="cardSchedDay28">
-            <span class="day-title">Day 28</span>
-            <strong class="view-val" id="lblDay28">---</strong>
-            <input type="date" class="edit-val" id="editDay28">
-        </div>
-    </div>
-    <div class="drawer-field-grid">
-        <div class="drawer-field drawer-field-wide">
-            <label>Completed Doses</label>
-            <span id="lblCompletedDoses">None</span>
-        </div>
-    </div>
-    
-    <!-- 7. Wound Photo -->
-    <div class="drawer-section-title"><i class="fa-solid fa-camera"></i> Photo Documentation of Wound</div>
-    <div class="drawer-photo-frame" id="lblPhotoFrame">
-        <p id="noPhotoText" class="drawer-photo-empty">No assessment photo linked.</p>
-        <img id="imgWoundPhoto" class="drawer-photo-img" src="" alt="Wound Photo">
-    </div>
-
-    <!-- 8. Case Revision & Activity History -->
-    <div class="drawer-section-title"><i class="fa-solid fa-clock-rotate-left"></i> Case Revision &amp; Activity History</div>
-    <div class="history-timeline" id="lblHistoryTimeline">
-        <!-- Dynamically populated via abtc-reg-ui.js -->
-    </div>
-
-    <div class="drawer-sig-row">
-        <div class="drawer-sig-box">Attending Personnel</div>
-        <div class="drawer-sig-box">Patient / Guardian Signature</div>
-    </div>
-
-</div>
-
-        <div class="drawer-footer">
-            <button type="button" class="btn-disable" id="drawerCloseBtnFooter">Close</button>
-            <button type="button" class="btn-enable" id="printRecordBtn"><i class="fa-solid fa-print"></i> Print Record</button>
-            <button type="button" class="btn-primary-action" id="saveRecordBtn" style="display: none; background-color: var(--sunset-orange);"><i class="fa-solid fa-floppy-disk"></i> Save Changes</button>
-        </div>
-    </form>
-
-</aside>
-
-<!-- ================= WOUND PHOTO LIGHTBOX MODAL ================= -->
-<div id="woundLightbox" class="lightbox-overlay" style="display: none;">
-    <div class="lightbox-container">
-        <img id="lightboxImg" src="" alt="Wound Assessment Zoomed View" style="max-width: 90vw; max-height: 80vh;">
-        <button type="button" id="closeLightboxBtn" class="lightbox-close-btn">
-            &times; Close View
-        </button>
-    </div>
-</div>
-
-<!-- ================= INCOMING QR PRE-FILL QUEUE MODAL ================= -->
-<div id="qrPrefillModal" class="cris-modal-overlay">
-    <div class="cris-modal-card">
-        <div class="cris-modal-header">
-            <div>
-                <h3><i class="fa-solid fa-file-import"></i> Incoming QR Patient Pre-Fill Forms</h3>
-                <p>Selecting Add Patient opens the ITR with the patient's personal details pre-filled.</p>
-            </div>
-            <button type="button" id="btnCloseQrPrefillModal" class="cris-modal-close" aria-label="Close">&times;</button>
-        </div>
-        <div id="qrPrefillListContainer" class="cris-modal-body"></div>
-    </div>
-</div>
-
-<!-- ================= PRINTABLE FACILITY QR POSTER MODAL ================= -->
-<div id="facilityQrPosterModal" class="cris-modal-overlay">
-    <div class="cris-modal-card cris-modal-sm">
-        <div class="cris-modal-header">
-            <div>
-                <h3><i class="fa-solid fa-qrcode"></i> Facility ITR QR Code</h3>
-                <p>Post at your triage desk for mobile patient pre-fill.</p>
-            </div>
-            <button type="button" id="btnCloseFacilityQrPoster" class="cris-modal-close" aria-label="Close">&times;</button>
-        </div>
-        <div class="cris-modal-body">
-            <div id="printableFacilityQrPoster" class="facility-qr-poster">
-                <div class="facility-qr-kicker">Community-Centric Rabies Intelligence System</div>
-                <h2 id="qrPosterFacilityName" class="facility-qr-title">ABTC Facility</h2>
-                <div id="qrPosterFacilityId" class="facility-qr-id">Facility ID: ---</div>
-                <div id="facilityQrImageBox" class="facility-qr-box"></div>
-                <p class="facility-qr-caption">Scan with the CRIS Mobile App</p>
-                <p class="facility-qr-sub">
-                    Automatically links your personal information to this clinic's Individual Treatment Record (ITR).
-                </p>
-            </div>
-        </div>
-        <div class="cris-modal-footer">
-            <button type="button" class="btn-outline-action" id="btnCloseFacilityQrFooter">Close</button>
-            <button type="button" class="btn-primary-action" id="btnPrintFacilityQrPoster">
-                <i class="fa-solid fa-print"></i> Print Poster
+    <!-- ================= WOUND PHOTO LIGHTBOX MODAL ================= -->
+    <div id="woundLightbox" class="lightbox-overlay">
+        <div class="lightbox-container">
+            <img id="lightboxImg" src="" alt="Wound Assessment Zoomed View">
+            <button type="button" id="closeLightboxBtn" class="lightbox-close-btn">
+                &times; Close View
             </button>
         </div>
     </div>
-</div>
 
-<script type="module" src="../../assets/js/abtc/ui/abtc-reg-ui.js"></script>
-<script type="module" src="../../assets/js/main/sidebar.js"></script>
+    <!-- ================= INCOMING QR PRE-FILL QUEUE MODAL ================= -->
+    <div id="qrPrefillModal" class="cris-modal-overlay">
+        <div class="cris-modal-card">
+            <div class="cris-modal-header">
+                <div>
+                    <h3><i class="fa-solid fa-file-import"></i> Incoming QR Patient Pre-Fill Forms</h3>
+                    <p>Selecting Add Patient opens the ITR with the patient's personal details pre-filled.</p>
+                </div>
+                <button type="button" id="btnCloseQrPrefillModal" class="cris-modal-close" aria-label="Close">&times;</button>
+            </div>
+            <div id="qrPrefillListContainer" class="cris-modal-body"></div>
+        </div>
+    </div>
+
+    <!-- ================= PRINTABLE FACILITY QR POSTER MODAL ================= -->
+    <div id="facilityQrPosterModal" class="cris-modal-overlay">
+        <div class="cris-modal-card cris-modal-sm">
+            <div class="cris-modal-header">
+                <div>
+                    <h3><i class="fa-solid fa-qrcode"></i> Facility ITR QR Code</h3>
+                    <p>Post at your triage desk for mobile patient pre-fill.</p>
+                </div>
+                <button type="button" id="btnCloseFacilityQrPoster" class="cris-modal-close" aria-label="Close">&times;</button>
+            </div>
+            <div class="cris-modal-body">
+                <div id="printableFacilityQrPoster" class="facility-qr-poster">
+                    <div class="facility-qr-kicker">Community-Centric Rabies Intelligence System</div>
+                    <h2 id="qrPosterFacilityName" class="facility-qr-title">ABTC Facility</h2>
+                    <div id="qrPosterFacilityId" class="facility-qr-id">Facility ID: ---</div>
+                    <div id="facilityQrImageBox" class="facility-qr-box"></div>
+                    <p class="facility-qr-caption">Scan with the CRIS Mobile App</p>
+                    <p class="facility-qr-sub">
+                        Automatically links your personal information to this clinic's Individual Treatment Record (ITR).
+                    </p>
+                </div>
+            </div>
+            <div class="cris-modal-footer">
+                <button type="button" class="btn-outline-action" id="btnCloseFacilityQrFooter">Close</button>
+                <button type="button" class="btn-primary-action" id="btnPrintFacilityQrPoster">
+                    <i class="fa-solid fa-print"></i> Print Poster
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module" src="../../assets/js/abtc/ui/abtc-reg-ui.js"></script>
+    <script type="module" src="../../assets/js/main/sidebar.js"></script>
 </body>
 </html>
