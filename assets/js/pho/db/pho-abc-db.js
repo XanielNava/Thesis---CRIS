@@ -1,7 +1,7 @@
 /* ==========================================================================
-   CRIS PHO MODULE — ANIMAL BITE CASES DATABASE SERVICE (pho-animal-bite-cases-db.js)
-   Handles Facilities Registry Mapping, Real-Time Aggregation from `patients`,
-   Root `legacy-summary` Merging, and PHO Sign-Out.
+   CRIS PHO MODULE — ANIMAL BITE CASES DATABASE SERVICE (pho-abc-db.js)
+   Handles Facilities Registry Mapping, Real-Time Aggregation from `patients`
+   (per facility and exact date), Root `legacy-summary` Merging, and PHO Sign-Out.
    ========================================================================== */
 
 import { auth, db } from '../../firebase/firebase-config.js';
@@ -11,6 +11,79 @@ import {
     getDocs,
     onSnapshot
 } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+
+/* ==========================================================================
+   1. DATE HELPERS
+   ========================================================================== */
+
+const pad2 = (n) => String(n).padStart(2, '0');
+
+/**
+ * Converts a Firestore Timestamp, {seconds}, a YYYY-MM-DD string, or any
+ * date-like value into a JavaScript Date (or null when it cannot be read).
+ */
+function toDateFromValue(value) {
+    if (!value) return null;
+
+    if (typeof value.toDate === 'function') {
+        const d = value.toDate();
+        return isNaN(d) ? null : d;
+    }
+
+    if (typeof value.seconds === 'number') {
+        return new Date(value.seconds * 1000);
+    }
+
+    if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
+        const [y, m, d] = value.trim().split('-').map(Number);
+        return new Date(y, m - 1, d);
+    }
+
+    const parsed = new Date(value);
+    return isNaN(parsed) ? null : parsed;
+}
+
+/**
+ * Normalises a stored month to the 0-11 index used by the calendar.
+ * Accepts 1-12 (human months) and 0-11 (index months).
+ */
+function normalizeMonth(value) {
+    if (value === undefined || value === null || value === '') return null;
+
+    const m = Number(value);
+    if (!Number.isFinite(m)) return null;
+    if (m >= 1 && m <= 12) return m - 1;
+    if (m >= 0 && m <= 11) return m;
+    return null;
+}
+
+/**
+ * Extracts year, zero-indexed month (0-11), day of month, and an exact date
+ * string (YYYY-MM-DD) from a patient ITR document.
+ */
+function extractRecordDateParts(data) {
+    const dt =
+        toDateFromValue(data.consultDateTime) ||
+        toDateFromValue(data.createdAt) ||
+        toDateFromValue(data.exposureDate) ||
+        toDateFromValue(data.submittedAt) ||
+        new Date();
+
+    const year = dt.getFullYear();
+    const month = dt.getMonth();
+    const day = dt.getDate();
+
+    return {
+        year,
+        month,
+        day,
+        dateStr: `${year}-${pad2(month + 1)}-${pad2(day)}`
+    };
+}
+
+/* ==========================================================================
+   2. FACILITIES REGISTRY
+   ========================================================================== */
 
 /**
  * Loads all registered ABTC & health facilities from `facilities`
@@ -107,36 +180,9 @@ export function resolveFacilityDisplayName(data, facilitiesMap, rawId = '') {
     return targetId || 'Unassigned Facility';
 }
 
-/**
- * Extracts Year (e.g. 2026) and zero-indexed Month (0-11) from a patient ITR document.
- */
-function extractRecordDateParts(data) {
-    let dt = null;
-
-    if (data.consultDateTime) {
-        const parsed = new Date(data.consultDateTime);
-        if (!isNaN(parsed)) dt = parsed;
-    }
-    if (!dt && data.createdAt && typeof data.createdAt.seconds === 'number') {
-        dt = new Date(data.createdAt.seconds * 1000);
-    }
-    if (!dt && data.exposureDate) {
-        const parsed = new Date(data.exposureDate);
-        if (!isNaN(parsed)) dt = parsed;
-    }
-    if (!dt && data.submittedAt) {
-        const parsed = new Date(data.submittedAt);
-        if (!isNaN(parsed)) dt = parsed;
-    }
-    if (!dt) {
-        dt = new Date();
-    }
-
-    return {
-        year: dt.getFullYear(),
-        month: dt.getMonth()
-    };
-}
+/* ==========================================================================
+   3. PATIENT CLASSIFICATION (23 DOH surveillance columns)
+   ========================================================================== */
 
 /**
  * Classifies a single active patient ITR record into the 23 DOH surveillance columns.
@@ -229,9 +275,14 @@ function classifyPatientForReport(data) {
     };
 }
 
+/* ==========================================================================
+   4. LEGACY SUMMARY (historical, monthly)
+   ========================================================================== */
+
 /**
  * Loads historical legacy summary rows from root `legacy-summary`
  * (with fallbacks to `pho-database/main/legacy-summary` and `pho_rabies_cases`).
+ * Legacy rows are monthly, so `dateStr` is set only when an exact date exists.
  */
 export async function fetchLegacyProvincialRows(facilitiesMap) {
     const legacyRows = [];
@@ -269,15 +320,20 @@ export async function fetchLegacyProvincialRows(facilitiesMap) {
                 }
 
                 orderCounter++;
+
                 const entryYear =
                     Number(data.year) ||
                     (data.rawData && data.rawData[0] && !isNaN(Number(data.rawData[0]))
                         ? Number(data.rawData[0])
                         : null);
-                const entryMonth =
-                    data.month !== undefined && data.month !== null
-                        ? Number(data.month)
-                        : null;
+
+                const entryMonth = normalizeMonth(data.month);
+
+                // Exact date only when the legacy record actually stores one
+                const exactDate = toDateFromValue(data.dateStr || data.date);
+                const entryDateStr = exactDate
+                    ? `${exactDate.getFullYear()}-${pad2(exactDate.getMonth() + 1)}-${pad2(exactDate.getDate())}`
+                    : null;
 
                 const facilityTitle =
                     data.rawData && Array.isArray(data.rawData)
@@ -292,6 +348,7 @@ export async function fetchLegacyProvincialRows(facilitiesMap) {
                         abtc: facilityTitle,
                         year: entryYear,
                         month: entryMonth,
+                        dateStr: entryDateStr,
                         maleCases: Number(row[1] || 0),
                         femaleCases: Number(row[2] || 0),
                         ageLt15: Number(row[3] || 0),
@@ -324,6 +381,7 @@ export async function fetchLegacyProvincialRows(facilitiesMap) {
                         abtc: facilityTitle,
                         year: entryYear,
                         month: entryMonth,
+                        dateStr: entryDateStr,
                         maleCases: Number(data.maleCases || 0),
                         femaleCases: Number(data.femaleCases || 0),
                         ageLt15: Number(data.ageLessThan15 || data.ageLt15 || 0),
@@ -359,10 +417,13 @@ export async function fetchLegacyProvincialRows(facilitiesMap) {
     return legacyRows;
 }
 
+/* ==========================================================================
+   5. LIVE PATIENT AGGREGATION (per facility and exact date)
+   ========================================================================== */
+
 /**
  * Real-time stream of all registered patient ITRs across all ABTC facilities,
- * automatically grouped by (facilityId, year, month) so PHO sees live updates
- * without requiring manual report submission.
+ * grouped by (facilityId, exact date) so the calendar can filter by month or day.
  */
 export function subscribeToLiveProvincialCases(facilitiesMap, onUpdate, onError) {
     return onSnapshot(
@@ -390,10 +451,10 @@ export function subscribeToLiveProvincialCases(facilitiesMap, onUpdate, onError)
                     facilitiesMap,
                     facilityId
                 );
-                const { year, month } = extractRecordDateParts(data);
+                const { year, month, day, dateStr } = extractRecordDateParts(data);
                 const metrics = classifyPatientForReport(data);
 
-                const groupKey = `${facilityId}__${year}__${month}`;
+                const groupKey = `${facilityId}__${dateStr}`;
                 if (!groupedMap.has(groupKey)) {
                     groupedMap.set(groupKey, {
                         id: groupKey,
@@ -401,6 +462,8 @@ export function subscribeToLiveProvincialCases(facilitiesMap, onUpdate, onError)
                         abtc: abtcName,
                         year,
                         month,
+                        day,
+                        dateStr,
                         maleCases: 0,
                         femaleCases: 0,
                         ageLt15: 0,
@@ -441,6 +504,10 @@ export function subscribeToLiveProvincialCases(facilitiesMap, onUpdate, onError)
         }
     );
 }
+
+/* ==========================================================================
+   6. SESSION
+   ========================================================================== */
 
 /**
  * Signs out the active PHO Firebase Auth session.

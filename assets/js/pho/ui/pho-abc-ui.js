@@ -1,12 +1,16 @@
 /* ==========================================================================
    CRIS PHO MODULE — ANIMAL BITE CASES UI CONTROLLER (pho-abc-ui.js)
 
-   Page 1: Summary Report, laid out after the Rabies and Bite Victim Report Form
-   Page 2: Detailed facility table (unchanged columns and roll-up)
-   Filters: search, year, quarter (Jan-Mar, Apr-Jun, Jul-Sep, Oct-Dec), month.
-   Also: pagination, Excel export (summary and detailed sheets), print, logout.
+   Filters: search, year dropdown, and a calendar picker (whole month or a
+   specific date), matching the heatmap calendar. Records carry `dateStr`
+   (YYYY-MM-DD) from pho-abc-db.js, so specific-date filtering works for live
+   records. Legacy monthly summaries match whole months only.
 
-   Data loading and classification live in pho-abc-db.js and are not changed here.
+   Page 1: Summary Report (after the Rabies and Bite Victim Report Form)
+   Page 2: Detailed facility table
+   Also: pagination, Excel export, print, and logout.
+
+   Data loading lives in pho-abc-db.js and is not changed here.
    ========================================================================== */
 
 import {
@@ -23,7 +27,7 @@ const MONTH_NAMES = [
     'July', 'August', 'September', 'October', 'November', 'December'
 ];
 
-const QUARTER_ORDINALS = ['1st', '2nd', '3rd', '4th'];
+const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 // Every counted field produced by the database
 const METRIC_KEYS = [
@@ -57,7 +61,23 @@ let legacyCases = [];
 let liveCases = [];
 let aggregatedFacilityRows = [];
 let availableYears = new Set();
+let availableDates = new Set();
 let unsubscribeLive = null;
+
+// Calendar selection: 'all' | 'month' | 'day'
+const calendarState = {
+    mode: 'all',
+    year: null,
+    month: null, // 0-11
+    day: null,
+    dateStr: null
+};
+
+// Month currently shown in the calendar popover
+const calendarView = {
+    year: new Date().getFullYear(),
+    month: new Date().getMonth()
+};
 
 /* ==========================================================================
    1. HELPERS
@@ -77,6 +97,10 @@ const esc = (value) =>
 const num = (value) => Number(value) || 0;
 
 const fmt = (value) => num(value).toLocaleString();
+
+const pad2 = (n) => String(n).padStart(2, '0');
+
+const makeDateStr = (year, month, day) => `${year}-${pad2(month + 1)}-${pad2(day)}`;
 
 const todayStamp = () => new Date().toISOString().split('T')[0];
 
@@ -102,50 +126,201 @@ function formatCell(value, isAlert = false) {
 }
 
 /* ==========================================================================
-   2. PERIOD (YEAR / QUARTER / MONTH)
+   2. PERIOD FILTERING AND LABEL
    ========================================================================== */
 
-function getPeriodFilter() {
-    return {
-        year: $('yearSelectFilter')?.value || 'All',
-        quarter: $('quarterSelectFilter')?.value || 'All',
-        month: $('monthSelectFilter')?.value || 'All'
-    };
+function getYearFilter() {
+    return $('yearSelectFilter')?.value || 'All';
 }
 
-// Month selection overrides quarter selection
-function matchesPeriod(record, period) {
-    if (period.year !== 'All' && String(record.year) !== period.year) return false;
+function matchesPeriod(record) {
+    if (calendarState.mode !== 'all') {
+        if (Number(record.year) !== calendarState.year) return false;
 
-    if (period.month !== 'All') {
-        return record.month != null && String(record.month) === period.month;
+        if (calendarState.mode === 'month') {
+            return record.month != null && Number(record.month) === calendarState.month;
+        }
+        return record.dateStr === calendarState.dateStr;
     }
 
-    if (period.quarter !== 'All') {
-        if (record.month == null) return false;
-        const quarterOfRecord = Math.floor(Number(record.month) / 3) + 1;
-        return quarterOfRecord === Number(period.quarter);
-    }
-
-    return true;
+    const year = getYearFilter();
+    return year === 'All' || String(record.year) === year;
 }
 
-// Text for "Period Covered", e.g. "3rd Qtr. 2025" or "January 2025"
+// Text for "Period Covered", e.g. "March 2026" or "March 14, 2026"
 function getPeriodLabel() {
-    const period = getPeriodFilter();
-    const yearText = period.year === 'All' ? '(All Years)' : period.year;
-
-    if (period.month !== 'All') {
-        return `${MONTH_NAMES[Number(period.month)]} ${yearText}`;
+    if (calendarState.mode === 'month') {
+        return `${MONTH_NAMES[calendarState.month]} ${calendarState.year}`;
     }
-    if (period.quarter !== 'All') {
-        return `${QUARTER_ORDINALS[Number(period.quarter) - 1]} Qtr. ${yearText}`;
+    if (calendarState.mode === 'day') {
+        return `${MONTH_NAMES[calendarState.month]} ${calendarState.day}, ${calendarState.year}`;
     }
-    return period.year === 'All' ? 'All Years' : period.year;
+    const year = getYearFilter();
+    return year === 'All' ? 'All Years' : year;
 }
 
 /* ==========================================================================
-   3. DATA LOADING
+   3. CALENDAR PICKER (matches the heatmap calendar)
+   ========================================================================== */
+
+function updateCalendarTrigger() {
+    const label = $('calendarLabel');
+    if (label) {
+        label.textContent = calendarState.mode === 'all' ? 'All dates' : getPeriodLabel();
+    }
+}
+
+function openCalendar() {
+    if (calendarState.mode !== 'all') {
+        calendarView.year = calendarState.year;
+        calendarView.month = calendarState.month;
+    } else {
+        const yearValue = Number(getYearFilter());
+        if (Number.isFinite(yearValue) && yearValue > 0) {
+            calendarView.year = yearValue;
+        }
+    }
+
+    renderCalendar();
+    $('calendarPopover').hidden = false;
+    $('calendarTrigger').setAttribute('aria-expanded', 'true');
+}
+
+function closeCalendar() {
+    const popover = $('calendarPopover');
+    if (popover) popover.hidden = true;
+    $('calendarTrigger')?.setAttribute('aria-expanded', 'false');
+}
+
+function renderCalendar() {
+    const popover = $('calendarPopover');
+    if (!popover) return;
+
+    const { year, month } = calendarView;
+    const firstWeekday = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const wholeMonthActive =
+        calendarState.mode === 'month' && calendarState.year === year && calendarState.month === month;
+
+    const blanks = Array.from({ length: firstWeekday }, () => '<span></span>').join('');
+
+    const dayButtons = Array.from({ length: daysInMonth }, (_, index) => {
+        const day = index + 1;
+        const dateStr = makeDateStr(year, month, day);
+        const classes = ['cal-day-btn'];
+        if (availableDates.has(dateStr)) classes.push('has-data');
+        if (calendarState.mode === 'day' && calendarState.dateStr === dateStr) classes.push('is-selected');
+
+        return `<button type="button" class="${classes.join(' ')}" data-action="pick-day" data-date="${dateStr}">${day}</button>`;
+    }).join('');
+
+    popover.innerHTML = `
+        <div class="cal-header">
+            <button type="button" class="cal-nav-btn" data-action="prev-month" aria-label="Previous month">
+                <i class="fa-solid fa-chevron-left"></i>
+            </button>
+            <span class="cal-month-title">${MONTH_NAMES[month]} ${year}</span>
+            <button type="button" class="cal-nav-btn" data-action="next-month" aria-label="Next month">
+                <i class="fa-solid fa-chevron-right"></i>
+            </button>
+        </div>
+        <button type="button" class="cal-select-month-btn${wholeMonthActive ? ' is-active' : ''}" data-action="pick-month">
+            Whole month: ${MONTH_NAMES[month]} ${year}
+        </button>
+        <div class="cal-weekdays">${WEEKDAY_LABELS.map((d) => `<span>${d}</span>`).join('')}</div>
+        <div class="cal-grid">${blanks}${dayButtons}</div>
+        <div class="cal-footer">
+            <button type="button" data-action="reset">All dates</button>
+            <button type="button" data-action="close">Close</button>
+        </div>`;
+}
+
+function syncYearSelect(year) {
+    const select = $('yearSelectFilter');
+    if (!select) return;
+    const value = String(year);
+    if (Array.from(select.options).some((opt) => opt.value === value)) {
+        select.value = value;
+    }
+}
+
+function onCalendarChanged() {
+    updateCalendarTrigger();
+    applyFilters();
+}
+
+function resetCalendarState() {
+    calendarState.mode = 'all';
+    calendarState.year = null;
+    calendarState.month = null;
+    calendarState.day = null;
+    calendarState.dateStr = null;
+}
+
+function handleCalendarAction(event) {
+    const btn = event.target.closest('[data-action]');
+    if (!btn) return;
+
+    switch (btn.dataset.action) {
+        case 'prev-month':
+            calendarView.month -= 1;
+            if (calendarView.month < 0) {
+                calendarView.month = 11;
+                calendarView.year -= 1;
+            }
+            renderCalendar();
+            break;
+
+        case 'next-month':
+            calendarView.month += 1;
+            if (calendarView.month > 11) {
+                calendarView.month = 0;
+                calendarView.year += 1;
+            }
+            renderCalendar();
+            break;
+
+        case 'pick-month':
+            calendarState.mode = 'month';
+            calendarState.year = calendarView.year;
+            calendarState.month = calendarView.month;
+            calendarState.day = null;
+            calendarState.dateStr = null;
+            syncYearSelect(calendarView.year);
+            closeCalendar();
+            onCalendarChanged();
+            break;
+
+        case 'pick-day': {
+            const [y, m, d] = btn.dataset.date.split('-').map(Number);
+            calendarState.mode = 'day';
+            calendarState.year = y;
+            calendarState.month = m - 1;
+            calendarState.day = d;
+            calendarState.dateStr = btn.dataset.date;
+            syncYearSelect(y);
+            closeCalendar();
+            onCalendarChanged();
+            break;
+        }
+
+        case 'reset':
+            resetCalendarState();
+            closeCalendar();
+            onCalendarChanged();
+            break;
+
+        case 'close':
+            closeCalendar();
+            break;
+
+        default:
+            break;
+    }
+}
+
+/* ==========================================================================
+   4. DATA LOADING
    ========================================================================== */
 
 async function initProvincialLedger() {
@@ -184,15 +359,19 @@ async function initProvincialLedger() {
 function rebuildYearsAndFilters() {
     const yearSelect = $('yearSelectFilter');
     const previousYear = yearSelect ? yearSelect.value : 'All';
+    const allRecords = [...legacyCases, ...liveCases];
 
     availableYears.clear();
-    [...legacyCases, ...liveCases].forEach((row) => {
+    availableDates.clear();
+
+    allRecords.forEach((row) => {
         if (row.year) availableYears.add(Number(row.year));
+        if (row.dateStr) availableDates.add(row.dateStr);
     });
 
     if (yearSelect) {
         const sortedYears = Array.from(availableYears).sort((a, b) => b - a);
-        yearSelect.innerHTML = '<option value="All">All Surveillance Years</option>';
+        yearSelect.innerHTML = '<option value="All">All Years</option>';
         sortedYears.forEach((year) => {
             const option = document.createElement('option');
             option.value = String(year);
@@ -205,19 +384,22 @@ function rebuildYearsAndFilters() {
         }
     }
 
+    if ($('calendarPopover') && !$('calendarPopover').hidden) {
+        renderCalendar();
+    }
+
     applyFilters();
 }
 
 /* ==========================================================================
-   4. FILTERING AND PER-FACILITY ROLL-UP
+   5. FILTERING AND PER-FACILITY ROLL-UP
    ========================================================================== */
 
 function applyFilters() {
     const searchQuery = ($('caseSearch')?.value || '').toLowerCase().trim();
-    const period = getPeriodFilter();
 
     const matching = [...legacyCases, ...liveCases].filter((record) => {
-        if (!matchesPeriod(record, period)) return false;
+        if (!matchesPeriod(record)) return false;
 
         if (searchQuery) {
             const name = String(record.abtc || '').toLowerCase();
@@ -227,7 +409,7 @@ function applyFilters() {
         return true;
     });
 
-    // Roll up monthly slices into one row per ABTC / Health Facility
+    // Roll up daily or monthly slices into one row per ABTC / Health Facility
     const byFacility = new Map();
     matching.forEach((slice) => {
         const key = String(slice.abtc || slice.facilityId || 'Unassigned').trim();
@@ -255,8 +437,7 @@ function renderAll() {
 }
 
 /* ==========================================================================
-   5. SUMMARY REPORT (PAGE 1)
-   Values are read from the rolled-up rows and written into the [data-sum] slots.
+   6. SUMMARY REPORT (PAGE 1)
    ========================================================================== */
 
 function renderSummary() {
@@ -298,7 +479,7 @@ function renderSummary() {
 }
 
 /* ==========================================================================
-   6. DETAILED TABLE (PAGE 2)
+   7. DETAILED TABLE (PAGE 2)
    ========================================================================== */
 
 function renderTable() {
@@ -319,7 +500,7 @@ function renderTable() {
                 <td colspan="24" style="text-align:center; padding: 35px; color: #64748b;">
                     <i class="fa-solid fa-folder-open" style="font-size:26px; opacity:0.4; margin-bottom: 8px;"></i>
                     <p style="font-weight: 700; color: #412110;">No matching bite records found</p>
-                    <span style="font-size: 12px;">Try adjusting your search query, year, quarter, or month filter</span>
+                    <span style="font-size: 12px;">Try adjusting your search query, year, or calendar selection</span>
                 </td>
             </tr>
         `;
@@ -395,7 +576,7 @@ function createPagination(totalPages) {
 }
 
 /* ==========================================================================
-   7. VIEW SWITCH
+   8. VIEW SWITCH
    ========================================================================== */
 
 function setView(view) {
@@ -410,7 +591,7 @@ function setView(view) {
 }
 
 /* ==========================================================================
-   8. EXCEL EXPORT
+   9. EXCEL EXPORT
    Sheet 1 mirrors the summary report; sheet 2 is the detailed table.
    ========================================================================== */
 
@@ -494,37 +675,53 @@ function exportExcel() {
     }));
 
     const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(
-        workbook,
-        XLSX.utils.aoa_to_sheet(summaryRows),
-        'Summary Report'
-    );
-    XLSX.utils.book_append_sheet(
-        workbook,
-        XLSX.utils.json_to_sheet(detailRows),
-        'Detailed Table'
-    );
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(summaryRows), 'Summary Report');
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(detailRows), 'Detailed Table');
     XLSX.writeFile(workbook, `PHO_Animal_Bite_Cases_${todayStamp()}.xlsx`);
 }
 
 /* ==========================================================================
-   9. TOOLBAR BINDING
+   10. TOOLBAR BINDING
    ========================================================================== */
 
 function bindToolbar() {
     $('caseSearch')?.addEventListener('input', applyFilters);
-    $('yearSelectFilter')?.addEventListener('change', applyFilters);
 
-    $('quarterSelectFilter')?.addEventListener('change', applyFilters);
+    $('yearSelectFilter')?.addEventListener('change', () => {
+        const yearValue = getYearFilter();
 
-    $('monthSelectFilter')?.addEventListener('change', () => {
-        const monthChosen = $('monthSelectFilter').value !== 'All';
-        const quarterSelect = $('quarterSelectFilter');
-        if (quarterSelect) {
-            if (monthChosen) quarterSelect.value = 'All';
-            quarterSelect.disabled = monthChosen;
+        // Choosing a different year clears the calendar selection
+        if (calendarState.mode !== 'all' && yearValue !== 'All' && Number(yearValue) !== calendarState.year) {
+            resetCalendarState();
+            closeCalendar();
+            updateCalendarTrigger();
         }
+
         applyFilters();
+    });
+
+    $('calendarTrigger')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const popover = $('calendarPopover');
+        if (popover.hidden) {
+            openCalendar();
+        } else {
+            closeCalendar();
+        }
+    });
+
+    $('calendarPopover')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleCalendarAction(e);
+    });
+
+    document.addEventListener('click', (e) => {
+        const picker = $('calendarPicker');
+        if (picker && !picker.contains(e.target)) closeCalendar();
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeCalendar();
     });
 
     document.querySelectorAll('[data-view]').forEach((btn) => {
@@ -538,10 +735,10 @@ function bindToolbar() {
 }
 
 /* ==========================================================================
-   10. LOGOUT DIALOG
+   11. LOGOUT DIALOG
    ========================================================================== */
 
-export function setupLogoutModal() {
+function setupLogoutModal() {
     const logoutBtn = $('logoutBtn') || $('logout-btn');
     const logoutModal = $('logoutModal');
     const cancelBtn = $('logoutCancelBtn');
@@ -611,12 +808,13 @@ export function setupLogoutModal() {
 }
 
 /* ==========================================================================
-   11. INITIALIZATION
+   12. INITIALIZATION
    ========================================================================== */
 
 document.addEventListener('DOMContentLoaded', () => {
     setupLogoutModal();
     bindToolbar();
+    updateCalendarTrigger();
     setView('summary');
     initProvincialLedger();
 });

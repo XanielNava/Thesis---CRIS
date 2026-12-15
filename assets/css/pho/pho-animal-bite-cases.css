@@ -1,9 +1,9 @@
 /* ==========================================================================
    PHO ANIMAL BITE CASES — stylesheet
    Sidebar styles come from sidebar-master.css (loaded before this file).
-   Sections: 1 Tokens, 2 Base, 3 Layout, 4 Header, 5 Toolbar, 6 Summary report
-             (page 1), 7 Detailed table (page 2), 8 Pagination, 9 Logout dialog,
-             10 Print, 11 Responsive
+   Sections: 1 Tokens, 2 Base, 3 Layout, 4 Header, 5 Toolbar & Calendar Picker,
+             6 Summary report (page 1), 7 Detailed table (page 2),
+             8 Pagination, 9 Logout dialog, 10 Print, 11 Responsive
    ========================================================================== */
 
 /* 1. TOKENS ------------------------------------------------------------------ */
@@ -18,6 +18,7 @@
     --main-bg: #FFFAF0;
     --card-bg: #FFFFFF;
     --border-color: #E2E8F0;
+    --navy: #0b132b;
     --transition-smooth: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
@@ -90,7 +91,7 @@ body {
     color: #d32f2f !important;
 }
 
-/* 5. TOOLBAR ----------------------------------------------------------------- */
+/* 5. TOOLBAR & CALENDAR PICKER ----------------------------------------------- */
 .report-toolbar {
     background: var(--card-bg);
     border: 1px solid var(--border-color);
@@ -152,6 +153,7 @@ body {
     border: 1.5px solid var(--border-color);
     padding: 2px 8px 2px 10px;
     border-radius: 8px;
+    height: 39px;
 }
 
 .filter-box i {
@@ -171,9 +173,205 @@ body {
     cursor: pointer;
 }
 
-.ledger-year-select:disabled {
-    color: #b0a594;
-    cursor: not-allowed;
+/* Calendar picker (same behaviour as the heatmap calendar) */
+.calendar-picker {
+    position: relative;
+    min-width: 230px;
+}
+
+.calendar-trigger {
+    width: 100%;
+    height: 39px;
+    padding: 0 12px;
+    border: 1.5px solid var(--border-color);
+    border-radius: 8px;
+    background: #FFFBF6;
+    color: var(--text-dark);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+    transition: var(--transition-smooth);
+}
+
+.calendar-trigger:hover,
+.calendar-trigger[aria-expanded="true"] {
+    border-color: var(--sunset-orange);
+    box-shadow: 0 0 0 3px rgba(234, 97, 19, 0.12);
+}
+
+.calendar-trigger-text {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+}
+
+.calendar-trigger-text i {
+    color: var(--sunset-orange);
+    flex-shrink: 0;
+}
+
+.calendar-trigger-text > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.calendar-popover {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 1250;
+    width: 284px;
+    background: #ffffff;
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.18);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.cal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.cal-month-title {
+    font-size: 13.5px;
+    font-weight: 800;
+    color: var(--navy);
+}
+
+.cal-nav-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    border: 1px solid var(--border-color);
+    background: #fffaf0;
+    color: var(--text-dark);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 12px;
+    transition: var(--transition-smooth);
+}
+
+.cal-nav-btn:hover {
+    background: var(--sunset-orange);
+    border-color: var(--sunset-orange);
+    color: #ffffff;
+}
+
+.cal-select-month-btn {
+    width: 100%;
+    padding: 6px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--sunset-orange);
+    background: #fff7ec;
+    color: var(--sunset-orange);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: var(--transition-smooth);
+}
+
+.cal-select-month-btn:hover,
+.cal-select-month-btn.is-active {
+    background: var(--sunset-orange);
+    color: #ffffff;
+}
+
+.cal-weekdays {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    text-align: center;
+    font-size: 10.5px;
+    font-weight: 800;
+    color: var(--text-muted);
+    text-transform: uppercase;
+}
+
+.cal-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 3px;
+}
+
+.cal-day-btn {
+    height: 32px;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text-dark);
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    position: relative;
+    transition: var(--transition-smooth);
+}
+
+.cal-day-btn:hover {
+    background: #fff7ec;
+    color: var(--sunset-orange);
+}
+
+.cal-day-btn.has-data::after {
+    content: '';
+    position: absolute;
+    bottom: 3px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--sunset-gold);
+}
+
+.cal-day-btn.is-selected {
+    background: var(--sunset-orange);
+    color: #ffffff;
+}
+
+.cal-day-btn.is-selected::after {
+    background: #ffffff;
+}
+
+.cal-footer {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 6px;
+    border-top: 1px solid #f6ead4;
+}
+
+.cal-footer button {
+    flex: 1;
+    padding: 5px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border-color);
+    background: #f8fafc;
+    color: var(--text-dark);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.cal-footer button:hover {
+    border-color: var(--sunset-orange);
+    color: var(--sunset-orange);
 }
 
 /* View switch (Summary Report / Detailed Table) */

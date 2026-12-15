@@ -111,7 +111,7 @@
             <div class="content-grid">
                 <!-- LEFT COLUMN: WELCOME, KPIS, AND TREND CHART -->
                 <section class="left-column">
-                    <div class="welcome-bar">
+                    <div class="welcome-bar" data-reveal>
                         <div class="welcome-text">
                             <span id="welcomeGreeting">Hello, Authorized Personnel</span>
                             <small class="welcome-subtext">Provincial Health Office Rabies Surveillance &amp; Data Intelligence</small>
@@ -145,25 +145,25 @@
 
                     <!-- KPI STATISTICS CONTAINER (4 CARDS) -->
                     <div class="statistics-container">
-                        <div class="stat-card">
+                        <div class="stat-card" data-reveal data-reveal-delay="0">
                             <small>Human Population</small>
                             <h2 id="humanPopulation">0</h2>
                             <span class="sub-stat-badge neutral">Iloilo Province Total</span>
                         </div>
 
-                        <div class="stat-card">
+                        <div class="stat-card" data-reveal data-reveal-delay="80">
                             <small id="monthlyPatientsTitle">Monthly Patients</small>
                             <h2 id="monthlyPatientsCount">0</h2>
                             <span class="sub-stat-badge success" id="monthlyPatientsBadge">Current Month</span>
                         </div>
 
-                        <div class="stat-card">
+                        <div class="stat-card" data-reveal data-reveal-delay="160">
                             <small>Human Rabies Deaths</small>
                             <h2 id="humanRabiesCases" class="text-danger-custom">0</h2>
                             <span class="sub-stat-badge warning">Target: Zero Rabies Deaths</span>
                         </div>
 
-                        <div class="stat-card">
+                        <div class="stat-card" data-reveal data-reveal-delay="240">
                             <small>PEP Treatment Completion</small>
                             <h2 id="pepCompletionRate">0.0%</h2>
                             <span class="sub-stat-badge info" id="pepRatioBadge">Cat II &amp; III Regimen</span>
@@ -171,7 +171,7 @@
                     </div>
 
                     <!-- MAIN DASHBOARD PANEL: TREND CHART -->
-                    <div class="main-panel-container">
+                    <div class="main-panel-container" data-reveal data-reveal-delay="120">
                         <div class="chart-card">
                             <div class="chart-header">
                                 <div>
@@ -197,7 +197,7 @@
 
                 <!-- RIGHT COLUMN: CALENDAR & ANNOUNCEMENTS -->
                 <aside class="right-column">
-                    <div class="card calendar-card">
+                    <div class="card calendar-card" data-reveal data-reveal-delay="200">
                         <div class="calendar-header">
                             <button id="prevMonth" class="calendar-btn">&#10094;</button>
                             <div class="calendar-title" id="calendarTitleContainer" style="cursor: pointer;" title="Click to jump to a specific month/year">
@@ -232,7 +232,7 @@
                         <div class="calendar-grid" id="calendarGrid"></div>
                     </div>
 
-                    <div class="calendar-body">
+                    <div class="calendar-body" data-reveal data-reveal-delay="280">
                         <div class="compliance-box">
                             <h4 id="selectedDate">Select a date</h4>
                             <textarea id="eventInput" placeholder="Type here for announcements and reminders" rows="4"></textarea>
@@ -244,11 +244,9 @@
         </main>
     </div>
 
-    <!-- ==================== LOGOUT CONFIRMATION MODAL ==================== -->
-    
-
     <!-- Application Module Scripts -->
     <script type="module" src="../../assets/js/pho/ui/pho-dash-ui.js"></script>
+    <script src="../../assets/js/pho/ui/pho-dash-scroll.js"></script>
     <script src="../../assets/js/main/sidebar.js"></script>
 </body>
 

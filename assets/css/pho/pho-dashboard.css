@@ -1,4 +1,3 @@
-/* CRIS SUNSET PALETTE & SAAS SYSTEM VARIABLES */
 :root {
     --text-muted: #7E8B9B;
     --text-light: #F1F5F9;
@@ -11,6 +10,7 @@
     --transition-smooth: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+/* 2. BASE -------------------------------------------------------------------- */
 * {
     margin: 0;
     padding: 0;
@@ -24,17 +24,33 @@ body {
     overflow: hidden;
 }
 
-/* ================= MAIN CONTENT AREA ================= */
+/* 3. LAYOUT ------------------------------------------------------------------ */
+/* Fixed-height app shell: only the content area scrolls, the sidebar stays put */
+#appLayout {
+    display: flex;
+    height: 100vh;
+    width: 100%;
+    overflow: hidden;
+}
+
 /* Sidebar geometry and transitions are completely delegated to sidebar-master.css */
 .main-content {
-    flex-grow: 1;
+    flex: 1;
+    min-width: 0;
+    height: 100vh;
     padding: 25px;
     overflow-y: auto;
     overflow-x: hidden;
     transition: var(--transition-smooth);
+    scroll-behavior: smooth;
 }
 
+/* 4. HEADER ------------------------------------------------------------------ */
+/* Sticks to the top of the scrolling content area and shrinks once scrolled */
 .header {
+    position: sticky;
+    top: 0;
+    z-index: 30;
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -44,11 +60,23 @@ body {
     color: white;
     margin-bottom: 25px;
     box-shadow: 0 4px 10px rgba(234, 97, 19, 0.2);
+    transition: padding 0.25s ease, box-shadow 0.25s ease, border-radius 0.25s ease;
+}
+
+.header.is-scrolled {
+    padding: 9px 25px;
+    border-radius: 0 0 12px 12px;
+    box-shadow: 0 8px 22px rgba(234, 97, 19, 0.3);
 }
 
 .header h1 {
     margin: 0;
     font-size: 35px;
+    transition: font-size 0.25s ease;
+}
+
+.header.is-scrolled h1 {
+    font-size: 26px;
 }
 
 .user-profile-top {
@@ -69,7 +97,7 @@ body {
     border-radius: 50%;
 }
 
-/* CONTENT GRID */
+/* 5. CONTENT GRID ------------------------------------------------------------ */
 .content-grid {
     display: grid;
     grid-template-columns: 1fr 320px;
@@ -91,7 +119,7 @@ body {
     width: 100%;
 }
 
-/* WELCOME & TOOLBAR BAR */
+/* 6. WELCOME BAR ------------------------------------------------------------- */
 .welcome-bar {
     background: white;
     padding: 14px 20px;
@@ -152,7 +180,7 @@ body {
     border-color: var(--sunset-orange);
 }
 
-/* KPI STATISTICS CARDS (4 COLUMNS) */
+/* 7. KPI STATISTICS CARDS (4 COLUMNS) ---------------------------------------- */
 .statistics-container {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
@@ -227,7 +255,7 @@ body {
     background: #f1f5f9;
 }
 
-/* TREND CHART CARD */
+/* 8. TREND CHART CARD -------------------------------------------------------- */
 .main-panel-container {
     width: 100%;
 }
@@ -300,7 +328,7 @@ body {
     width: 100%;
 }
 
-/* ================= CALENDAR STYLES ================= */
+/* 9. CALENDAR ---------------------------------------------------------------- */
 .calendar-card {
     position: relative;
     background: white;
@@ -479,7 +507,7 @@ body {
     font-size: 12px;
 }
 
-/* ANNOUNCEMENTS BOX */
+/* 10. ANNOUNCEMENTS ---------------------------------------------------------- */
 .calendar-body {
     background: white;
     padding: 15px;
@@ -525,7 +553,39 @@ body {
     background: var(--sunset-gold);
 }
 
-/* RESPONSIVE BREAKPOINTS */
+/* 11. SCROLL EFFECTS --------------------------------------------------------- */
+/* Hidden state applies only when the script has marked the page (js-scroll-fx).
+   Without JavaScript, everything stays visible. */
+.js-scroll-fx [data-reveal] {
+    opacity: 0;
+    translate: 0 22px;
+    transition: opacity 0.6s ease, translate 0.6s ease, transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+.js-scroll-fx [data-reveal].is-visible {
+    opacity: 1;
+    translate: 0 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .main-content {
+        scroll-behavior: auto;
+    }
+
+    .js-scroll-fx [data-reveal],
+    .js-scroll-fx [data-reveal].is-visible {
+        opacity: 1;
+        translate: none;
+        transition: none;
+    }
+
+    .header,
+    .header h1 {
+        transition: none;
+    }
+}
+
+/* 12. RESPONSIVE ------------------------------------------------------------- */
 @media (max-width: 1300px) {
     .statistics-container {
         grid-template-columns: repeat(2, 1fr);
@@ -536,12 +596,17 @@ body {
     .content-grid {
         grid-template-columns: 1fr;
     }
+
     .statistics-container {
         grid-template-columns: 1fr;
     }
+
+    .header.is-scrolled h1 {
+        font-size: 22px;
+    }
 }
 
-/* ================= LOGOUT CONFIRMATION MODAL ================= */
+/* 13. LOGOUT DIALOG ---------------------------------------------------------- */
 .logout-modal {
     position: fixed;
     inset: 0;
@@ -644,5 +709,5 @@ body {
 
 @keyframes fadeInModal {
     from { opacity: 0; }
-    to { opacity: 1; }
+    to   { opacity: 1; }
 }

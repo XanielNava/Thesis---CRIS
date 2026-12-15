@@ -108,7 +108,7 @@
             </div>
         </header>
 
-        <!-- TOOLBAR: FILTERS, VIEW SWITCH, ACTIONS -->
+        <!-- TOOLBAR: SEARCH, YEAR, CALENDAR (MONTH OR DATE), VIEW SWITCH, ACTIONS -->
         <section class="report-toolbar" aria-label="Report filters and actions">
             <div class="toolbar-left">
                 <div class="search-box">
@@ -123,34 +123,16 @@
                     </select>
                 </div>
 
-                <div class="filter-box">
-                    <i class="fa-solid fa-chart-simple"></i>
-                    <select id="quarterSelectFilter" class="ledger-year-select" aria-label="Quarter">
-                        <option value="All">All Quarters</option>
-                        <option value="1">1st Quarter (Jan - Mar)</option>
-                        <option value="2">2nd Quarter (Apr - Jun)</option>
-                        <option value="3">3rd Quarter (Jul - Sep)</option>
-                        <option value="4">4th Quarter (Oct - Dec)</option>
-                    </select>
-                </div>
-
-                <div class="filter-box">
-                    <i class="fa-regular fa-calendar-days"></i>
-                    <select id="monthSelectFilter" class="ledger-year-select" aria-label="Month">
-                        <option value="All">All Months</option>
-                        <option value="0">January</option>
-                        <option value="1">February</option>
-                        <option value="2">March</option>
-                        <option value="3">April</option>
-                        <option value="4">May</option>
-                        <option value="5">June</option>
-                        <option value="6">July</option>
-                        <option value="7">August</option>
-                        <option value="8">September</option>
-                        <option value="9">October</option>
-                        <option value="10">November</option>
-                        <option value="11">December</option>
-                    </select>
+                <!-- Calendar picker: whole month or a specific date -->
+                <div class="calendar-picker" id="calendarPicker">
+                    <button type="button" class="calendar-trigger" id="calendarTrigger" aria-expanded="false" aria-haspopup="dialog">
+                        <span class="calendar-trigger-text">
+                            <i class="fa-regular fa-calendar-days"></i>
+                            <span id="calendarLabel">All dates</span>
+                        </span>
+                        <i class="fa-solid fa-chevron-down"></i>
+                    </button>
+                    <div class="calendar-popover" id="calendarPopover" hidden></div>
                 </div>
             </div>
 
@@ -217,11 +199,11 @@
                         <h3><span class="sec-letter">B</span> According to Age</h3>
                         <dl class="report-rows">
                             <div>
-                                <dt>Less than 15 years old (< 15 yrs old) </dt>
+                                <dt>Less than 15 years old (&lt; 15 yrs old)</dt>
                                 <dd data-sum="ageLt15">0</dd>
                             </div>
                             <div>
-                                <dt>More than 15 years old (> 15 yrs old) </dt>
+                                <dt>More than 15 years old (&gt; 15 yrs old)</dt>
                                 <dd data-sum="ageGt15">0</dd>
                             </div>
                         </dl>
@@ -246,10 +228,10 @@
                         </dl>
                     </section>
 
-                    <!-- D. Category of exposure -->
+                    <!-- D. Category of exposure (single aligned column, no indentation) -->
                     <section class="report-card span-2">
                         <h3><span class="sec-letter">D</span> Category of Exposure</h3>
-                        <dl class="report-rows report-rows-two">
+                        <dl class="report-rows">
                             <div>
                                 <dt>Category I</dt>
                                 <dd data-sum="cat1">0</dd>
@@ -258,11 +240,11 @@
                                 <dt>Category II</dt>
                                 <dd data-sum="cat2">0</dd>
                             </div>
-                            <div class="indent">
+                            <div>
                                 <dt>Category III (New)</dt>
                                 <dd data-sum="catNew">0</dd>
                             </div>
-                            <div class="indent">
+                            <div>
                                 <dt>Category III (Booster)</dt>
                                 <dd data-sum="catBooster">0</dd>
                             </div>
