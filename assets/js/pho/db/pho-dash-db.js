@@ -1,8 +1,9 @@
 /* ==========================================================================
    CRIS PHO MODULE — DASHBOARD DATABASE SERVICE (pho-dash-db.js)
-   Handles PHO Auth Profile, Root `population-data` Retrieval, Root
-   `legacy-summary` & Live `patients` Aggregation, Pending Rabies Mortality
-   Verification Queue, PVO Outbreak Alert Dispatch, and PHO Calendar Events.
+   Handles PHO Auth Profile, Population Total (shared with the heatmap),
+   Root `legacy-summary` & Live `patients` Aggregation, Pending Rabies
+   Mortality Verification Queue, PVO Outbreak Alert Dispatch, and PHO
+   Calendar Events.
    ========================================================================== */
 
 import { auth, db } from '../../firebase/firebase-config.js';
@@ -21,6 +22,7 @@ import {
     arrayUnion,
     serverTimestamp
 } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+import { fetchHeatmapPopulationData } from './pho-heatmap-db.js';
 
 const shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -71,96 +73,15 @@ export function watchPhoAuthProfile(onProfileResolved) {
     });
 }
 
+/**
+ * Human population total for the dashboard KPI card.
+ * Uses the same population source and rules as the heatmap, so both pages
+ * always show the same number.
+ */
 export async function fetchIloiloPopulationTotal() {
     try {
-        let querySnapshot = await getDocs(collection(db, 'population-data'));
-        if (!querySnapshot || querySnapshot.empty) {
-            querySnapshot = await getDocs(
-                collection(db, 'pho-database', 'main', 'population-data')
-            );
-        }
-
-        let municipalTotal = 0;
-        let iloiloSummaryTotal = 0;
-
-        if (querySnapshot && !querySnapshot.empty) {
-            querySnapshot.forEach((docSnap) => {
-                const docIdUpper = docSnap.id.trim().toUpperCase();
-                const data = docSnap.data();
-
-                const labelText = String(
-                    data.municipality ||
-                        data.city ||
-                        data.name ||
-                        (data.rawData && data.rawData[0]) ||
-                        ''
-                ).toLowerCase();
-                if (
-                    labelText.includes('municipality') ||
-                    labelText.includes('total population')
-                ) {
-                    return;
-                }
-
-                let rawVal =
-                    data.totalPopulation ??
-                    data.population ??
-                    data.humanPopulation ??
-                    data.total ??
-                    data.count ??
-                    data.iloiloPopulation ??
-                    data.value ??
-                    null;
-
-                if (rawVal === null && Array.isArray(data.rawData)) {
-                    for (let i = 1; i < data.rawData.length; i++) {
-                        const candidate = Number(
-                            String(data.rawData[i]).replace(/,/g, '').trim()
-                        );
-                        if (!isNaN(candidate) && candidate > 0) {
-                            rawVal = candidate;
-                            break;
-                        }
-                    }
-                }
-
-                if (rawVal === null) {
-                    for (const [key, val] of Object.entries(data)) {
-                        if (key === 'year' || key === 'documentOrder') continue;
-                        const num =
-                            typeof val === 'string'
-                                ? Number(val.replace(/,/g, '').trim())
-                                : typeof val === 'number'
-                                ? val
-                                : NaN;
-                        if (!isNaN(num) && num > 100) {
-                            rawVal = num;
-                            break;
-                        }
-                    }
-                }
-
-                const cleanVal =
-                    typeof rawVal === 'string'
-                        ? Number(rawVal.replace(/,/g, '').trim())
-                        : Number(rawVal || 0);
-
-                if (isNaN(cleanVal) || cleanVal <= 0) return;
-
-                if (
-                    docIdUpper === 'ILOILO' ||
-                    docIdUpper === 'ILOILO_TOTAL' ||
-                    labelText.trim() === 'iloilo' ||
-                    labelText.trim() === 'iloilo province'
-                ) {
-                    iloiloSummaryTotal = cleanVal;
-                } else {
-                    municipalTotal += cleanVal;
-                }
-            });
-        }
-
-        return iloiloSummaryTotal > 0 ? iloiloSummaryTotal : municipalTotal;
+        const result = await fetchHeatmapPopulationData();
+        return Number(result.totalHumanPopulation) || 0;
     } catch (error) {
         console.error('Population fetch error:', error);
         return 0;

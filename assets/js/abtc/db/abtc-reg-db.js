@@ -1,9 +1,3 @@
-/* ==========================================================================
-   CRIS ABTC MODULE — PATIENT REGISTRY DATABASE SERVICE (abtc-reg-db.js)
-   Handles Firebase Auth session resolution, true `facilities` doc ID & acronym
-   lookup, strict facility-scoped `patients` streaming, record updates, and deletes.
-   ========================================================================== */
-
 import {
     collection,
     onSnapshot,
@@ -14,87 +8,127 @@ import {
     getDoc,
     deleteDoc,
     updateDoc,
+    serverTimestamp,
     arrayUnion
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
-
 import { auth, db } from '../../firebase/firebase-config.js';
 
+export const ARCHIVE_WINDOW_DAYS = 30;
+export const ARCHIVE_WINDOW_MS = ARCHIVE_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+
+const FACILITY_STOP_WORDS = new Set(['OF', 'THE', 'AND', 'IN', 'AT', 'FOR']);
+const FACILITY_OWNER_FIELDS = ['applicantUid', 'ownerUid', 'adminUid'];
+
 /**
- * Derives an uppercase acronym/code from a facility name
+ * Derives an uppercase acronym or code from a facility name.
  * Example: "Western Visayas Medical Center" -> "WVMC"
  */
 export function deriveFacilityCode(facilityName = '') {
-    const stopWords = new Set(['OF', 'THE', 'AND', 'IN', 'AT', 'FOR']);
     const words = String(facilityName)
         .toUpperCase()
         .replace(/[^A-Z0-9\s]/g, '')
         .split(/\s+/)
-        .filter((w) => w && !stopWords.has(w));
+        .filter((word) => word && !FACILITY_STOP_WORDS.has(word));
 
     if (words.length === 0) return 'ABTC';
     if (words.length === 1) return words[0].slice(0, 6);
-    return words.map((w) => w[0]).join('');
+    return words.map((word) => word[0]).join('');
+}
+
+export function toEpochMs(value) {
+    if (!value) return null;
+    if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+    if (typeof value === 'string') {
+        const parsed = Date.parse(value);
+        return Number.isNaN(parsed) ? null : parsed;
+    }
+    if (typeof value === 'object') {
+        if (typeof value.toMillis === 'function') return value.toMillis();
+        if (typeof value.seconds === 'number') return value.seconds * 1000;
+    }
+    return null;
+}
+
+export function getArchiveRemainingDays(archiveExpiresAt, nowMs = Date.now()) {
+    const expiresMs = toEpochMs(archiveExpiresAt);
+    if (!expiresMs) return null;
+    const diffMs = expiresMs - nowMs;
+    if (diffMs <= 0) return 0;
+    return Math.ceil(diffMs / (24 * 60 * 60 * 1000));
+}
+
+export function isArchiveExpired(archiveExpiresAt, nowMs = Date.now()) {
+    const expiresMs = toEpochMs(archiveExpiresAt);
+    return expiresMs !== null && nowMs >= expiresMs;
+}
+
+function cacheFacilitySession(facilityId, facilityName, explicitAcronym = '') {
+    const resolvedName = facilityName || 'ABTC FACILITY';
+    const resolvedAcronym = (
+        explicitAcronym ||
+        sessionStorage.getItem('activeFacilityAcronym') ||
+        sessionStorage.getItem('activeFacilityCode') ||
+        deriveFacilityCode(resolvedName)
+    ).toUpperCase();
+
+    if (facilityId) sessionStorage.setItem('activeFacilityId', facilityId);
+    if (facilityName) sessionStorage.setItem('activeFacilityName', facilityName);
+    if (resolvedAcronym) {
+        sessionStorage.setItem('activeFacilityAcronym', resolvedAcronym);
+        sessionStorage.setItem('activeFacilityCode', resolvedAcronym);
+    }
+
+    return {
+        facilityId: facilityId || null,
+        facilityAcronym: resolvedAcronym,
+        facilityCode: resolvedAcronym,
+        facilityName: resolvedName
+    };
+}
+
+function getFacilityAcronymFromDoc(data = {}, fallback = '') {
+    return data.facilityAcronym || data.facilityCode || data.acronym || fallback;
 }
 
 /**
- * Resolves the true Firestore `facilities` document ID, facilityAcronym, & facilityName
- * for the logged-in ABTC user so QR codes and queries match the exact facility.
+ * Resolves the active Firestore `facilities` document ID, acronym, and name
+ * for the signed-in ABTC user.
  */
 export function resolveActiveFacilitySession(onResolved) {
     const finish = (facilityId, facilityName, explicitAcronym = '') => {
-        const resolvedName = facilityName || 'ABTC FACILITY';
-        const resolvedAcronym = (
-            explicitAcronym ||
-            sessionStorage.getItem('activeFacilityAcronym') ||
-            sessionStorage.getItem('activeFacilityCode') ||
-            deriveFacilityCode(resolvedName)
-        ).toUpperCase();
-
-        if (facilityId) sessionStorage.setItem('activeFacilityId', facilityId);
-        if (facilityName) sessionStorage.setItem('activeFacilityName', facilityName);
-        if (resolvedAcronym) {
-            sessionStorage.setItem('activeFacilityAcronym', resolvedAcronym);
-            sessionStorage.setItem('activeFacilityCode', resolvedAcronym);
-        }
-
-        onResolved({
-            facilityId: facilityId || null,
-            facilityAcronym: resolvedAcronym,
-            facilityCode: resolvedAcronym,
-            facilityName: resolvedName
-        });
+        onResolved(cacheFacilitySession(facilityId, facilityName, explicitAcronym));
     };
 
+    const cachedId = sessionStorage.getItem('activeFacilityId') || null;
+    const cachedName = sessionStorage.getItem('activeFacilityName') || '';
+    const cachedAcronym =
+        sessionStorage.getItem('activeFacilityAcronym') ||
+        sessionStorage.getItem('activeFacilityCode') ||
+        '';
+
     if (!auth) {
-        finish(
-            sessionStorage.getItem('activeFacilityId'),
-            sessionStorage.getItem('activeFacilityName'),
-            sessionStorage.getItem('activeFacilityAcronym') ||
-                sessionStorage.getItem('activeFacilityCode') ||
-                ''
-        );
+        finish(cachedId, cachedName, cachedAcronym);
         return;
     }
 
     onAuthStateChanged(auth, async (user) => {
-        let cachedId = sessionStorage.getItem('activeFacilityId') || null;
-        let cachedName = sessionStorage.getItem('activeFacilityName') || '';
-        let cachedAcronym =
+        const currentId = sessionStorage.getItem('activeFacilityId') || cachedId;
+        const currentName = sessionStorage.getItem('activeFacilityName') || cachedName;
+        const currentAcronym =
             sessionStorage.getItem('activeFacilityAcronym') ||
             sessionStorage.getItem('activeFacilityCode') ||
-            '';
+            cachedAcronym;
 
-        // 1. Verify if cachedId already matches a real document in `facilities`
-        if (cachedId) {
+        if (currentId) {
             try {
-                const directSnap = await getDoc(doc(db, 'facilities', cachedId));
+                const directSnap = await getDoc(doc(db, 'facilities', currentId));
                 if (directSnap.exists()) {
-                    const d = directSnap.data();
+                    const data = directSnap.data();
                     finish(
                         directSnap.id,
-                        d.facilityName || cachedName,
-                        d.facilityAcronym || d.facilityCode || d.acronym || cachedAcronym
+                        data.facilityName || currentName,
+                        getFacilityAcronymFromDoc(data, currentAcronym)
                     );
                     return;
                 }
@@ -104,22 +138,20 @@ export function resolveActiveFacilitySession(onResolved) {
         }
 
         if (!user) {
-            finish(cachedId, cachedName, cachedAcronym);
+            finish(currentId, currentName, currentAcronym);
             return;
         }
 
-        // 2. Check `abtc_personnel/{user.uid}` for assigned facilityId
         try {
             const staffSnap = await getDoc(doc(db, 'abtc_personnel', user.uid));
             if (staffSnap.exists() && staffSnap.data().facilityId) {
-                const assignedFacId = staffSnap.data().facilityId;
-                const facSnap = await getDoc(doc(db, 'facilities', assignedFacId));
+                const facSnap = await getDoc(doc(db, 'facilities', staffSnap.data().facilityId));
                 if (facSnap.exists()) {
-                    const d = facSnap.data();
+                    const data = facSnap.data();
                     finish(
                         facSnap.id,
-                        d.facilityName || cachedName,
-                        d.facilityAcronym || d.facilityCode || d.acronym || cachedAcronym
+                        data.facilityName || currentName,
+                        getFacilityAcronymFromDoc(data, currentAcronym)
                     );
                     return;
                 }
@@ -128,18 +160,17 @@ export function resolveActiveFacilitySession(onResolved) {
             console.warn('abtc_personnel lookup skipped:', err);
         }
 
-        // 3. Check `facilities` where applicantUid / ownerUid / adminUid == user.uid
-        for (const fieldName of ['applicantUid', 'ownerUid', 'adminUid']) {
+        for (const fieldName of FACILITY_OWNER_FIELDS) {
             try {
                 const q = query(collection(db, 'facilities'), where(fieldName, '==', user.uid));
                 const querySnap = await getDocs(q);
                 if (!querySnap.empty) {
                     const facDoc = querySnap.docs[0];
-                    const d = facDoc.data();
+                    const data = facDoc.data();
                     finish(
                         facDoc.id,
-                        d.facilityName || cachedName,
-                        d.facilityAcronym || d.facilityCode || d.acronym || cachedAcronym
+                        data.facilityName || currentName,
+                        getFacilityAcronymFromDoc(data, currentAcronym)
                     );
                     return;
                 }
@@ -148,15 +179,14 @@ export function resolveActiveFacilitySession(onResolved) {
             }
         }
 
-        // 4. Check if `facilities/{user.uid}` exists directly
         try {
             const uidFacSnap = await getDoc(doc(db, 'facilities', user.uid));
             if (uidFacSnap.exists()) {
-                const d = uidFacSnap.data();
+                const data = uidFacSnap.data();
                 finish(
                     uidFacSnap.id,
-                    d.facilityName || cachedName,
-                    d.facilityAcronym || d.facilityCode || d.acronym || cachedAcronym
+                    data.facilityName || currentName,
+                    getFacilityAcronymFromDoc(data, currentAcronym)
                 );
                 return;
             }
@@ -164,31 +194,32 @@ export function resolveActiveFacilitySession(onResolved) {
             console.warn('Direct UID facility check skipped:', err);
         }
 
-        finish(cachedId || user.uid, cachedName || 'ABTC FACILITY', cachedAcronym);
+        finish(currentId || user.uid, currentName || 'ABTC FACILITY', currentAcronym);
     });
 }
 
 /**
- * Fetches and caches the facilityName & facilityAcronym from `facilities/{facilityId}`.
+ * Fetches and caches the facility name and acronym from `facilities/{facilityId}`.
  */
 export async function fetchFacilityName(facilityId) {
-    let cachedName = sessionStorage.getItem('activeFacilityName');
+    const cachedName = sessionStorage.getItem('activeFacilityName');
     if (cachedName) return cachedName;
     if (!facilityId) return 'ABTC FACILITY';
 
     try {
         const snap = await getDoc(doc(db, 'facilities', facilityId));
         if (snap.exists()) {
-            const d = snap.data();
-            cachedName = d.facilityName || 'ABTC FACILITY';
-            sessionStorage.setItem('activeFacilityName', cachedName);
-            const acronym = d.facilityAcronym || d.facilityCode || d.acronym;
+            const data = snap.data();
+            const resolvedName = data.facilityName || 'ABTC FACILITY';
+            sessionStorage.setItem('activeFacilityName', resolvedName);
+
+            const acronym = getFacilityAcronymFromDoc(data, '');
             if (acronym) {
                 const upper = String(acronym).toUpperCase();
                 sessionStorage.setItem('activeFacilityAcronym', upper);
                 sessionStorage.setItem('activeFacilityCode', upper);
             }
-            return cachedName;
+            return resolvedName;
         }
     } catch (err) {
         console.warn('Facility name read bypassed:', err);
@@ -197,16 +228,10 @@ export async function fetchFacilityName(facilityId) {
     return 'ABTC FACILITY';
 }
 
-/**
- * Normalizes a raw Firestore `patients` document following both the standardized
- * web ITR schema and the Flutter app's pre-fill schema.
- */
 function normalizePatientDoc(docSnap) {
     const data = docSnap.data();
-    const docId = docSnap.id;
     const statusLower = String(data.status || '').toLowerCase();
-
-    const isPendingAppReport =
+    const isPending =
         data.claimedByAbtc === false ||
         data.abtcClaimed === false ||
         statusLower.includes('pending');
@@ -215,91 +240,114 @@ function normalizePatientDoc(docSnap) {
     const animalObj = data.animal || {};
     const exposureObj = data.exposure || data.initialExposure || {};
 
-    const normalizedFirstName = data.firstName || patientObj.firstName || '';
-    const normalizedLastName = data.lastName || patientObj.lastName || '';
-    const normalizedMiddleName = data.middleName || patientObj.middleName || '';
-    const normalizedSuffix = data.suffix || patientObj.suffix || '';
-    let normalizedFullName = data.fullName || data.name || patientObj.fullName || '';
+    const firstName = data.firstName || patientObj.firstName || '';
+    const lastName = data.lastName || patientObj.lastName || '';
+    const middleName = data.middleName || patientObj.middleName || '';
+    const suffix = data.suffix || patientObj.suffix || '';
 
-    if (!normalizedFullName && (normalizedFirstName || normalizedLastName)) {
-        const givenPart = [normalizedFirstName, normalizedMiddleName, normalizedSuffix]
-            .filter(Boolean)
-            .join(' ');
-        normalizedFullName = [normalizedLastName, givenPart].filter(Boolean).join(', ');
+    let fullName = data.fullName || data.name || patientObj.fullName || '';
+    if (!fullName && (firstName || lastName)) {
+        const givenPart = [firstName, middleName, suffix].filter(Boolean).join(' ');
+        fullName = [lastName, givenPart].filter(Boolean).join(', ');
     }
 
-    const normalizedBirthday = data.birthday || patientObj.dateOfBirth || '';
-    const normalizedAge = data.age ?? patientObj.age ?? data.ageYears ?? '';
-    const normalizedSex = data.sex || patientObj.sex || 'Male';
-    const normalizedCivilStatus = data.civilStatus || patientObj.civilStatus || '';
-    const normalizedContact =
-        data.contactNo ||
-        data.mobileNumber ||
-        patientObj.mobileNumber ||
-        patientObj.contactNo ||
-        patientObj.contactNumber ||
-        '';
-    const normalizedEmail = data.emailAddress || patientObj.emailAddress || '';
-    const normalizedParent =
-        data.parentName || patientObj.fatherOrMotherName || patientObj.guardianName || '';
-    const normalizedSpouse =
-        data.spouseName || patientObj.husbandOrWife || '';
+    const pAddrObj =
+        data.patientAddress && typeof data.patientAddress === 'object' ? data.patientAddress : null;
+    const street = pAddrObj?.houseStreet || data.address?.houseStreet || patientObj.streetAddress || '';
+    const patientBarangay =
+        pAddrObj?.barangay || data.address?.barangay || patientObj.barangay || '';
+    const patientMunicipality =
+        pAddrObj?.cityMunicipality || data.address?.cityMunicipality || patientObj.municipality || '';
+    const patientProvince =
+        pAddrObj?.province || data.address?.province || patientObj.province || '';
 
-    const street = data.address?.houseStreet || patientObj.streetAddress || '';
-    const barangay = data.address?.barangay || patientObj.barangay || data.barangay || '';
-    const municipality =
-        data.address?.cityMunicipality || patientObj.municipality || data.municipality || '';
-    const province = data.address?.province || patientObj.province || data.province || '';
+    const incidentBarangay =
+        exposureObj.barangay || data.incidentBarangay || data.barangay || patientBarangay;
+    const incidentMunicipality =
+        exposureObj.municipality || data.incidentMunicipality || data.municipality || patientMunicipality;
+    const incidentProvince =
+        exposureObj.province || data.incidentProvince || data.province || patientProvince;
+    const incidentPlace = exposureObj.place || exposureObj.landmark || data.incidentPlace || '';
+
+    const incidentAddress =
+        data.incidentAddress ||
+        exposureObj.incidentAddress ||
+        [incidentPlace, incidentBarangay, incidentMunicipality, incidentProvince]
+            .filter(Boolean)
+            .join(', ');
+
     const fullAddress =
-        data.address?.fullAddress ||
+        pAddrObj?.fullAddress ||
         (typeof data.address === 'string' ? data.address : '') ||
-        [street, barangay, municipality, province].filter(Boolean).join(', ');
+        [street, patientBarangay, patientMunicipality, patientProvince].filter(Boolean).join(', ') ||
+        data.address?.fullAddress ||
+        '';
 
-    const normalizedAnimalType =
+    const animalType =
         data.animalType || animalObj.species || animalObj.type || exposureObj.animalType || '';
-    const normalizedAnimalStatus =
+    const animalStatus =
         data.animalStatus || animalObj.ownership || data.animalCaged || 'Unknown';
-
-    const normalizedAcronym = String(
-        data.facilityAcronym || data.facilityCode || data.acronym || ''
-    )
+    const normalizedAcronym = String(getFacilityAcronymFromDoc(data, ''))
         .toUpperCase()
         .trim();
 
     return {
-        id: docId,
+        id: docSnap.id,
         sourceCollection: 'patients',
-        isPending: isPendingAppReport,
+        isPending,
+        isArchived: Boolean(data.isArchived),
+        archivedAt: data.archivedAt || null,
+        archiveExpiresAt: data.archiveExpiresAt ?? null,
+        archivedBy: data.archivedBy || '',
         ...data,
         facilityId: String(data.facilityId || data.facility?.id || '').trim(),
         facilityAcronym: normalizedAcronym,
         facilityCode: normalizedAcronym,
-        firstName: normalizedFirstName,
-        lastName: normalizedLastName,
-        middleName: normalizedMiddleName,
-        suffix: normalizedSuffix,
-        fullName: normalizedFullName || 'Unknown Patient',
-        birthday: normalizedBirthday,
-        age: normalizedAge,
-        sex: normalizedSex,
-        civilStatus: normalizedCivilStatus,
-        contactNo: normalizedContact,
-        emailAddress: normalizedEmail,
-        parentName: normalizedParent,
-        spouseName: normalizedSpouse,
+        firstName,
+        lastName,
+        middleName,
+        suffix,
+        fullName: fullName || 'Unknown Patient',
+        birthday: data.birthday || patientObj.dateOfBirth || '',
+        age: data.age ?? patientObj.age ?? data.ageYears ?? '',
+        sex: data.sex || patientObj.sex || 'Male',
+        civilStatus: data.civilStatus || patientObj.civilStatus || '',
+        contactNo:
+            data.contactNo ||
+            data.mobileNumber ||
+            patientObj.mobileNumber ||
+            patientObj.contactNo ||
+            patientObj.contactNumber ||
+            '',
+        emailAddress: data.emailAddress || patientObj.emailAddress || '',
+        parentName:
+            data.parentName || patientObj.fatherOrMotherName || patientObj.guardianName || '',
+        spouseName: data.spouseName || patientObj.husbandOrWife || '',
+        barangay: incidentBarangay,
+        municipality: incidentMunicipality,
+        province: incidentProvince,
+        incidentBarangay,
+        incidentMunicipality,
+        incidentProvince,
+        incidentAddress,
+        patientAddress: {
+            houseStreet: street,
+            barangay: patientBarangay,
+            cityMunicipality: patientMunicipality,
+            province: patientProvince,
+            fullAddress
+        },
         address: {
             houseStreet: street,
-            barangay: barangay,
-            cityMunicipality: municipality,
-            province: province,
-            fullAddress: fullAddress
+            barangay: incidentBarangay,
+            cityMunicipality: incidentMunicipality,
+            province: incidentProvince,
+            fullAddress: incidentAddress || fullAddress
         },
-        animalType: normalizedAnimalType,
-        animalStatus: normalizedAnimalStatus,
-        animalCaged: normalizedAnimalStatus,
-        exposureType:
-            data.exposureType ||
-            (normalizedAnimalType ? `${normalizedAnimalType} Exposure` : 'N/A'),
+        animalType,
+        animalStatus,
+        animalCaged: animalStatus,
+        exposureType: data.exposureType || (animalType ? `${animalType} Exposure` : 'N/A'),
         classification:
             data.classification ||
             (data.exposureCategory
@@ -311,11 +359,7 @@ function normalizePatientDoc(docSnap) {
 }
 
 /**
- * Strictly streams `patients` records belonging to THIS facility:
- * - For pending QR pre-fill forms: requires BOTH `facilityId` AND `facilityAcronym`
- *   to match the active facility before appearing in the pre-fill modal.
- * - For claimed/registered facility cases: requires `facilityId` (or legacy
- *   `facilityAcronym` / `facilityName` if `facilityId` wasn't stored on old docs).
+ * Streams `patients` records belonging to the active facility.
  */
 export function subscribeToFacilityPatients(
     { facilityId, facilityAcronym, facilityCode, facilityName },
@@ -334,13 +378,13 @@ export function subscribeToFacilityPatients(
         return () => {};
     }
 
-    // Query Firestore directly by `facilityId` so we never download other facilities' patients
     const q = query(collection(db, 'patients'), where('facilityId', '==', targetId));
 
     return onSnapshot(
         q,
         (snapshot) => {
             const records = [];
+
             snapshot.forEach((docSnap) => {
                 const raw = docSnap.data();
                 const statusLower = String(raw.status || '').toLowerCase();
@@ -350,26 +394,21 @@ export function subscribeToFacilityPatients(
                     statusLower.includes('pending');
 
                 const recFacId = String(raw.facilityId || raw.facility?.id || '').trim();
-                const recAcronym = String(
-                    raw.facilityAcronym || raw.facilityCode || raw.acronym || ''
-                )
+                const recAcronym = String(getFacilityAcronymFromDoc(raw, ''))
                     .toUpperCase()
                     .trim();
 
-                // Verify exact facilityId match
                 if (recFacId !== targetId) return;
 
-                // For pending QR pre-fill forms, strictly require BOTH facilityId AND facilityAcronym to match
                 if (isPending) {
-                    if (!recAcronym || recAcronym !== targetAcronym) {
-                        return;
-                    }
+                    if (!recAcronym || recAcronym !== targetAcronym) return;
                 } else if (recAcronym && targetAcronym && recAcronym !== targetAcronym) {
                     return;
                 }
 
                 records.push(normalizePatientDoc(docSnap));
             });
+
             onRecordsUpdate(records);
         },
         (error) => {
@@ -380,6 +419,70 @@ export function subscribeToFacilityPatients(
 }
 
 /**
+ * Moves a patient record into the 30-day archive instead of hard-deleting it.
+ */
+export async function archivePatientRecord(docId, personnelName = 'Attending Personnel') {
+    const nowMs = Date.now();
+    const archiveExpiresAt = nowMs + ARCHIVE_WINDOW_MS;
+    const actor = personnelName || 'Attending Personnel';
+
+    await updateDoc(doc(db, 'patients', docId), {
+        isArchived: true,
+        archivedAt: serverTimestamp(),
+        archiveExpiresAt,
+        archivedBy: actor,
+        historyLogs: arrayUnion({
+            action: 'Record Archived',
+            timestamp: new Date(nowMs).toISOString(),
+            personnel: actor,
+            details: `Moved to 30-day archive (expires ${new Date(archiveExpiresAt).toLocaleDateString()}).`
+        })
+    });
+}
+
+/**
+ * Restores an archived patient record back to active registry status.
+ */
+export async function restorePatientRecord(docId, personnelName = 'Attending Personnel') {
+    const actor = personnelName || 'Attending Personnel';
+
+    await updateDoc(doc(db, 'patients', docId), {
+        isArchived: false,
+        archivedAt: null,
+        archiveExpiresAt: null,
+        archivedBy: null,
+        restoredAt: serverTimestamp(),
+        historyLogs: arrayUnion({
+            action: 'Record Restored',
+            timestamp: new Date().toISOString(),
+            personnel: actor,
+            details: 'Restored from 30-day archive to active patient registry.'
+        })
+    });
+}
+
+/**
+ * Purges expired archived records once `archiveExpiresAt` has passed.
+ */
+export async function purgeExpiredArchivedRecords(records = [], nowMs = Date.now()) {
+    const expired = records.filter(
+        (rec) => rec.isArchived && isArchiveExpired(rec.archiveExpiresAt, nowMs)
+    );
+    if (!expired.length) return [];
+
+    const purgedIds = [];
+    for (const rec of expired) {
+        try {
+            await deleteDoc(doc(db, 'patients', rec.id));
+            purgedIds.push(rec.id);
+        } catch (err) {
+            console.warn(`Failed to purge expired archive record ${rec.id}:`, err);
+        }
+    }
+    return purgedIds;
+}
+
+/**
  * Deletes a patient record or discarded QR pre-fill form from `patients`.
  */
 export async function deletePatientRecord(docId) {
@@ -387,17 +490,26 @@ export async function deletePatientRecord(docId) {
 }
 
 /**
- * Updates an existing patient record in `patients` and appends an audit entry
- * to `historyLogs`.
+ * Updates an existing patient record and appends an audit entry to `historyLogs`.
  */
 export async function updatePatientRecord(docId, updatedPayload, editorName) {
+    const locSummary = [
+        updatedPayload.incidentBarangay,
+        updatedPayload.incidentMunicipality,
+        updatedPayload.incidentProvince
+    ]
+        .filter(Boolean)
+        .join(', ');
+
     const payloadWithHistory = {
         ...updatedPayload,
         historyLogs: arrayUnion({
             action: 'Record Edited',
             timestamp: new Date().toISOString(),
             personnel: editorName || 'Attending Personnel',
-            details: 'Record details updated from the patient registry.'
+            details: locSummary
+                ? `Record updated from registry (Incident location: ${locSummary}).`
+                : 'Record details updated from the patient registry.'
         })
     };
 

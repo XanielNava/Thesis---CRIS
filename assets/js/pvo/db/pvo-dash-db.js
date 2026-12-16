@@ -1,12 +1,12 @@
 /* ==========================================================================
    CRIS PVO MODULE — DASHBOARD DATABASE SERVICE (pvo-dash-db.js)
-   Handles PVO Auth Profile, Root `population-data` Retrieval, Root
-   `legacy-summary` & Live `patients` Aggregation, PHO Rabies Outbreak
-   Alerts (`rabies_alerts`), Incident Logs, and PVO Calendar Events.
+   Connects PVO Dashboard KPIs, Charts, and Incident Logs directly to live
+   `animal_owners` (Population & Vaccination Coverage) and `patients`
+   (Anonymized Animal Incidents & 14-Day Animal Observation Status).
    ========================================================================== */
 
 import { auth, db } from '../../firebase/firebase-config.js';
-import { signOut } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
+import { onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
 import {
     collection,
     doc,
@@ -16,12 +16,34 @@ import {
     updateDoc,
     query,
     where,
-    orderBy,
-    limit,
     onSnapshot
 } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 
 const shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export function waitForPvoAuthReady() {
+    if (!auth) return Promise.resolve(null);
+    if (auth.currentUser) return Promise.resolve(auth.currentUser);
+
+    return new Promise((resolve) => {
+        let settled = false;
+        const timer = setTimeout(() => {
+            if (!settled) {
+                settled = true;
+                resolve(auth.currentUser || null);
+            }
+        }, 2500);
+
+        const unsub = onAuthStateChanged(auth, (user) => {
+            if (!settled) {
+                settled = true;
+                clearTimeout(timer);
+                unsub();
+                resolve(user);
+            }
+        });
+    });
+}
 
 export async function fetchCurrentOfficerProfile(uid) {
     try {
@@ -37,136 +59,39 @@ export async function fetchCurrentOfficerProfile(uid) {
     }
 }
 
-/**
- * Fetches Iloilo Province human population total from root `population-data`
- * (with fallback to `pho-database/main/population-data`).
- */
-export async function fetchPvoHumanPopulationTotal() {
-    try {
-        let querySnapshot = await getDocs(collection(db, 'population-data'));
-        if (!querySnapshot || querySnapshot.empty) {
-            querySnapshot = await getDocs(
-                collection(db, 'pho-database', 'main', 'population-data')
-            );
-        }
-
-        let municipalTotal = 0;
-        let iloiloSummaryTotal = 0;
-
-        if (querySnapshot && !querySnapshot.empty) {
-            querySnapshot.forEach((docSnap) => {
-                const docIdUpper = docSnap.id.trim().toUpperCase();
-                const data = docSnap.data();
-
-                const labelText = String(
-                    data.municipality ||
-                        data.city ||
-                        data.name ||
-                        (data.rawData && data.rawData[0]) ||
-                        ''
-                ).toLowerCase();
-                if (
-                    labelText.includes('municipality') ||
-                    labelText.includes('total population')
-                ) {
-                    return;
-                }
-
-                let rawVal =
-                    data.totalPopulation ??
-                    data.population ??
-                    data.humanPopulation ??
-                    data.total ??
-                    data.count ??
-                    data.iloiloPopulation ??
-                    data.value ??
-                    null;
-
-                if (rawVal === null && Array.isArray(data.rawData)) {
-                    for (let i = 1; i < data.rawData.length; i++) {
-                        const candidate = Number(
-                            String(data.rawData[i]).replace(/,/g, '').trim()
-                        );
-                        if (!isNaN(candidate) && candidate > 0) {
-                            rawVal = candidate;
-                            break;
-                        }
-                    }
-                }
-
-                if (rawVal === null) {
-                    for (const [key, val] of Object.entries(data)) {
-                        if (key === 'year' || key === 'documentOrder') continue;
-                        const num =
-                            typeof val === 'string'
-                                ? Number(val.replace(/,/g, '').trim())
-                                : typeof val === 'number'
-                                ? val
-                                : NaN;
-                        if (!isNaN(num) && num > 100) {
-                            rawVal = num;
-                            break;
-                        }
-                    }
-                }
-
-                const cleanVal =
-                    typeof rawVal === 'string'
-                        ? Number(rawVal.replace(/,/g, '').trim())
-                        : Number(rawVal || 0);
-
-                if (isNaN(cleanVal) || cleanVal <= 0) return;
-
-                if (
-                    docIdUpper === 'ILOILO' ||
-                    docIdUpper === 'ILOILO_TOTAL' ||
-                    labelText.trim() === 'iloilo' ||
-                    labelText.trim() === 'iloilo province'
-                ) {
-                    iloiloSummaryTotal = cleanVal;
-                } else {
-                    municipalTotal += cleanVal;
-                }
-            });
-        }
-
-        return iloiloSummaryTotal > 0 ? iloiloSummaryTotal : municipalTotal;
-    } catch (error) {
-        console.error('PVO population fetch error:', error);
-        return 0;
-    }
-}
-
-function extractDateParts(data) {
+function extractDateParts(rawDate, fallbackData = {}) {
     let year = null;
     let month = null;
 
-    if (data.year && !isNaN(Number(data.year))) {
-        year = Number(data.year);
+    if (fallbackData.year && !isNaN(Number(fallbackData.year))) {
+        year = Number(fallbackData.year);
     }
-    if (data.month !== undefined && data.month !== null && !isNaN(Number(data.month))) {
-        const m = Number(data.month);
+    if (
+        fallbackData.month !== undefined &&
+        fallbackData.month !== null &&
+        !isNaN(Number(fallbackData.month))
+    ) {
+        const m = Number(fallbackData.month);
         month = m >= 1 && m <= 12 ? m - 1 : m >= 0 && m <= 11 ? m : null;
     }
 
-    const rawDate =
-        data.consultDateTime ||
-        data.exposureDate ||
-        data.date ||
-        data.createdAt ||
-        data.submittedAt;
-    if (rawDate) {
+    if (rawDate && rawDate !== 'N/A') {
         const dt =
-            typeof rawDate.toDate === 'function' ? rawDate.toDate() : new Date(rawDate);
+            typeof rawDate.toDate === 'function'
+                ? rawDate.toDate()
+                : typeof rawDate.seconds === 'number'
+                ? new Date(rawDate.seconds * 1000)
+                : new Date(rawDate);
+
         if (!isNaN(dt.getTime())) {
             if (!year) year = dt.getFullYear();
             if (month === null) month = dt.getMonth();
         }
     }
 
-    if ((!year || month === null) && Array.isArray(data.rawData)) {
-        for (let i = 0; i < data.rawData.length; i++) {
-            const item = String(data.rawData[i]).trim();
+    if ((!year || month === null) && Array.isArray(fallbackData.rawData)) {
+        for (let i = 0; i < fallbackData.rawData.length; i++) {
+            const item = String(fallbackData.rawData[i]).trim();
             if (!year && /^(20\d\d)$/.test(item)) year = Number(item);
             if (month === null) {
                 const mIdx = shortMonths.findIndex(
@@ -181,137 +106,198 @@ function extractDateParts(data) {
 }
 
 /**
- * Fetches legacy provincial summary records from root `legacy-summary`
- * (with fallback to `pho-database/main/legacy-summary` and `pvo_rabies_cases`).
+ * Streams live `animal_owners` records to compute accurate Animal Population
+ * and Rabies Vaccination Coverage (%) matching the PVO Animal Registry &
+ * Surveillance module.
  */
-export async function fetchPvoSurveillanceMetrics() {
-    let snapshot = await getDocs(collection(db, 'legacy-summary'));
-    if (!snapshot || snapshot.empty) {
-        snapshot = await getDocs(collection(db, 'pho-database', 'main', 'legacy-summary'));
-    }
-    if (!snapshot || snapshot.empty) {
-        snapshot = await getDocs(collection(db, 'pvo_rabies_cases'));
-    }
+export function subscribeToLiveAnimalRegistry(onUpdate) {
+    return onSnapshot(
+        collection(db, 'animal_owners'),
+        (snapshot) => {
+            const animalRecords = [];
 
-    const records = [];
-    snapshot.forEach((docSnap) => {
-        const data = docSnap.data();
-        const rawName =
-            (data.rawData && data.rawData[0]) || data.abtc || data.facilityName || docSnap.id || '';
-        if (
-            typeof rawName === 'string' &&
-            (rawName.toLowerCase().includes('facility') ||
-                rawName.toLowerCase().includes('abtc / health'))
-        ) {
-            return;
+            snapshot.forEach((docSnap) => {
+                const data = docSnap.data() || {};
+                const ownerDate = data.createdAt || data.updatedAt;
+                const animals = Array.isArray(data.animals) ? data.animals : [];
+
+                animals.forEach((pet) => {
+                    if (!pet || typeof pet !== 'object') return;
+
+                    const species = String(pet.species || pet.animalType || 'Other')
+                        .trim()
+                        .toLowerCase();
+                    const status = String(pet.status || '').trim().toLowerCase();
+                    const lastVax = String(pet.lastVax || '').trim();
+                    const isVaccinated =
+                        status === 'vaccinated' ||
+                        (lastVax !== '' && lastVax.toUpperCase() !== 'N/A');
+
+                    // Use vaccination date when available for vaccination trend accuracy,
+                    // falling back to owner registration timestamp
+                    const regParts = extractDateParts(ownerDate, data);
+                    const vaxParts = isVaccinated
+                        ? extractDateParts(lastVax !== 'N/A' ? lastVax : ownerDate, data)
+                        : regParts;
+
+                    animalRecords.push({
+                        species,
+                        isVaccinated,
+                        regYear: regParts.year,
+                        regMonth: regParts.month,
+                        vaxYear: vaxParts.year,
+                        vaxMonth: vaxParts.month
+                    });
+                });
+            });
+
+            onUpdate(animalRecords);
+        },
+        (err) => {
+            console.error('PVO live animal registry stream error:', err);
+            onUpdate([]);
         }
-
-        let bites = 0;
-        let vaccinations = 0;
-        let confirmed = 0;
-
-        if (data.rawData && Array.isArray(data.rawData)) {
-            const row = data.rawData;
-            const is24Col = row.length >= 17;
-            bites = is24Col ? Number(row[16]) || Number(row[1]) + Number(row[2]) || 0 : Number(row[1]) || 0;
-            vaccinations = is24Col ? Number(row[13]) || 0 : Number(row[4]) || 0;
-            confirmed = is24Col ? Number(row[12]) || 0 : Number(row[2]) || 0;
-        } else {
-            bites = Number(data.total || data.totalCases || data.biteCases || 0);
-            vaccinations = Number(data.tcv || data.petTcv || data.vaccinated || 0);
-            confirmed = Number(data.hr || data.humanDeaths || data.confirmed || 0);
-        }
-
-        const { year, month } = extractDateParts(data);
-        records.push({ year, month, bites, vaccinations, confirmed });
-    });
-
-    return records;
+    );
 }
 
 /**
- * Streams active `patients` records in real time for PVO metrics, incident log,
- * and epidemiological stratification.
+ * Determines whether a patient record's biting animal is currently under
+ * the 14-day observation protocol based on ITR `physicianOrders.observeAnimal`
+ * and `exposure.animalStatus` / `animalStatus`.
+ */
+function classifyAnimalObservation(data) {
+    const orders = data.physicianOrders || {};
+    const rawStatus = String(
+        data.exposure?.animalStatus || data.animalStatus || ''
+    )
+        .trim()
+        .toLowerCase();
+
+    const isCleared =
+        rawStatus.includes('clear') ||
+        rawStatus.includes('healthy after') ||
+        rawStatus.includes('completed');
+
+    if (isCleared) {
+        return { isUnderObservation: false, label: 'Cleared Observation' };
+    }
+
+    const isDeadOrLost =
+        rawStatus.includes('dead') ||
+        rawStatus.includes('died') ||
+        rawStatus.includes('killed') ||
+        rawStatus.includes('stray') ||
+        rawStatus.includes('unknown') ||
+        rawStatus.includes('missing') ||
+        rawStatus.includes('escaped');
+
+    const hasObserveOrder = Boolean(orders.observeAnimal);
+    const hasActiveObsStatus =
+        rawStatus.includes('observ') ||
+        rawStatus.includes('alive') ||
+        rawStatus.includes('caged') ||
+        rawStatus.includes('leashed') ||
+        rawStatus.includes('confined') ||
+        rawStatus.includes('quarantine');
+
+    if (hasObserveOrder || hasActiveObsStatus) {
+        return { isUnderObservation: true, label: 'Under 14-Day Observation' };
+    }
+
+    if (isDeadOrLost) {
+        return {
+            isUnderObservation: false,
+            label: rawStatus.includes('dead') || rawStatus.includes('died') || rawStatus.includes('killed')
+                ? 'Animal Dead / Killed'
+                : 'Stray / Untraced'
+        };
+    }
+
+    return { isUnderObservation: false, label: 'Pending Follow-Up' };
+}
+
+/**
+ * Streams active `patients` records in real time for PVO Animal Incidents,
+ * Animals Under Observation, and the anonymized incident log.
  */
 export function subscribeToLivePvoPatients(onUpdate) {
-    return onSnapshot(collection(db, 'patients'), (snapshot) => {
-        const liveMetrics = [];
-        const liveIncidents = [];
+    return onSnapshot(
+        collection(db, 'patients'),
+        (snapshot) => {
+            const liveIncidentsMetrics = [];
+            const liveIncidentLogs = [];
 
-        snapshot.forEach((docSnap) => {
-            const data = docSnap.data();
-            const statusLower = String(data.status || '').toLowerCase();
+            snapshot.forEach((docSnap) => {
+                const data = docSnap.data() || {};
+                const statusLower = String(data.status || '').toLowerCase();
 
-            if (
-                data.claimedByAbtc === false ||
-                data.abtcClaimed === false ||
-                statusLower.includes('pending abtc')
-            ) {
-                return;
-            }
+                // Skip unclaimed mobile QR pre-fills still waiting for ABTC intake
+                if (
+                    data.claimedByAbtc === false ||
+                    data.abtcClaimed === false ||
+                    statusLower.includes('pending abtc')
+                ) {
+                    return;
+                }
 
-            const { year, month } = extractDateParts(data);
-            const orders = data.physicianOrders || {};
-            const completedDoses = Array.isArray(data.completedDoses) ? data.completedDoses : [];
-            const hasTcv =
-                Boolean(orders.pcecvPvrv) ||
-                Boolean(data.vaccineBrand) ||
-                completedDoses.length > 0;
-            const isConfirmedRabies =
-                data.isHumanRabies === true ||
-                data.mortalityFlag === 'Confirmed' ||
-                data.isAnimalRabies === true;
+                const rawDate =
+                    data.exposure?.date ||
+                    data.exposureDate ||
+                    data.consultDateTime ||
+                    data.createdAt;
+                const { year, month } = extractDateParts(rawDate, data);
 
-            const animalStatus = String(
-                data.exposure?.animalStatus || data.animalStatus || 'Unknown'
-            );
-            const isObserved =
-                Boolean(orders.observeAnimal) ||
-                animalStatus.toLowerCase().includes('alive') ||
-                animalStatus.toLowerCase().includes('observ');
+                const observation = classifyAnimalObservation(data);
+                const catCode = String(
+                    data.exposure?.category ||
+                        data.exposureCategory ||
+                        data.classification ||
+                        'Category II'
+                );
 
-            const catCode = String(
-                data.exposureCategory || data.classification || 'Category II'
-            );
+                liveIncidentsMetrics.push({
+                    year,
+                    month,
+                    incidents: 1,
+                    observed: observation.isUnderObservation ? 1 : 0,
+                    category: catCode
+                });
 
-            liveMetrics.push({
-                year,
-                month,
-                bites: 1,
-                vaccinations: hasTcv ? 1 : 0,
-                confirmed: isConfirmedRabies ? 1 : 0,
-                observed: isObserved ? 1 : 0,
-                category: catCode,
-                animalStatus
+                const incidentDate =
+                    data.exposure?.date ||
+                    data.exposureDate ||
+                    (data.consultDateTime ? String(data.consultDateTime).split('T')[0] : '—');
+                const municipality =
+                    data.exposure?.municipality ||
+                    data.incidentMunicipality ||
+                    data.address?.cityMunicipality ||
+                    data.municipality ||
+                    'Iloilo';
+
+                liveIncidentLogs.push({
+                    id: docSnap.id,
+                    incidentDate,
+                    municipality,
+                    animalSpecies: data.exposure?.animalType || data.animalType || 'Unknown',
+                    exposureCategory: catCode.startsWith('Category') ? catCode : `Category ${catCode}`,
+                    isUnderObservation: observation.isUnderObservation,
+                    status: observation.label
+                });
             });
 
-            const incidentDate =
-                data.exposure?.date ||
-                data.exposureDate ||
-                (data.consultDateTime ? String(data.consultDateTime).split('T')[0] : '—');
-            const municipality =
-                data.address?.cityMunicipality ||
-                data.municipality ||
-                data.facilityAcronym ||
-                'Iloilo';
-
-            liveIncidents.push({
-                id: docSnap.id,
-                incidentDate,
-                municipality,
-                animalSpecies: data.exposure?.animalType || data.animalType || 'Unknown',
-                exposureCategory: catCode.startsWith('Category') ? catCode : `Category ${catCode}`,
-                status: isConfirmedRabies
-                    ? 'Confirmed Rabies'
-                    : isObserved
-                    ? 'Under Observation'
-                    : 'Logged (ABTC)'
+            liveIncidentLogs.sort((a, b) =>
+                String(b.incidentDate).localeCompare(String(a.incidentDate))
+            );
+            onUpdate({
+                liveIncidentsMetrics,
+                liveIncidentLogs: liveIncidentLogs.slice(0, 10)
             });
-        });
-
-        liveIncidents.sort((a, b) => String(b.incidentDate).localeCompare(String(a.incidentDate)));
-        onUpdate({ liveMetrics, liveIncidents: liveIncidents.slice(0, 10) });
-    });
+        },
+        (err) => {
+            console.error('PVO live patients stream error:', err);
+            onUpdate({ liveIncidentsMetrics: [], liveIncidentLogs: [] });
+        }
+    );
 }
 
 /**
@@ -341,29 +327,12 @@ export function subscribeToPvoOutbreakAlerts(onAlertsUpdate) {
     );
 }
 
-/**
- * Marks a PVO outbreak alert as acknowledged / dispatched for field trace-back.
- */
 export async function acknowledgePvoOutbreakAlert(alertId, officerName) {
     await updateDoc(doc(db, 'rabies_alerts', alertId), {
         status: 'Acknowledged',
         acknowledgedByPvo: officerName || 'PVO Officer',
         acknowledgedAt: new Date().toISOString()
     });
-}
-
-export async function fetchRecentSurveillanceLogs(limitCount = 10) {
-    try {
-        const q = query(
-            collection(db, 'bite_reports'),
-            orderBy('reportedAt', 'desc'),
-            limit(limitCount)
-        );
-        const snap = await getDocs(q);
-        return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    } catch (err) {
-        return [];
-    }
 }
 
 export async function fetchCalendarEventsForMonth(startStr, endStr) {

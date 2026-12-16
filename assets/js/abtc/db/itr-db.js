@@ -1,9 +1,3 @@
-/* ==========================================================================
-   CRIS ABTC MODULE — ITR DATABASE SERVICE (itr-db.js)
-   Handles Firebase Auth/facility resolution, sequential record number preview,
-   loading mobile QR pre-fill documents, and transactional ITR persistence.
-   ========================================================================== */
-
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
 import {
     doc,
@@ -25,29 +19,41 @@ export function resolveItrFacilitySession(onResolved) {
 
     if (!auth) {
         onResolved(cachedFacilityId);
-        return;
+        return () => {};
     }
 
-    onAuthStateChanged(auth, async (user) => {
-        let facilityId = sessionStorage.getItem("activeFacilityId") || null;
+    return onAuthStateChanged(auth, async (user) => {
+        if (!user) {
+            onResolved(null);
+            return;
+        }
 
-        if (user && !facilityId) {
+        const cachedUid = sessionStorage.getItem("activeUid");
+        let facilityId =
+            cachedUid === user.uid
+                ? sessionStorage.getItem("activeFacilityId") || null
+                : null;
+
+        if (!facilityId) {
             try {
                 const staffSnap = await getDoc(doc(db, "abtc_personnel", user.uid));
                 if (staffSnap.exists() && staffSnap.data().facilityId) {
                     facilityId = staffSnap.data().facilityId;
                 } else {
                     const userSnap = await getDoc(doc(db, "users", user.uid));
-                    facilityId = (userSnap.exists() && userSnap.data().facilityId)
-                        ? userSnap.data().facilityId
-                        : user.uid;
+                    facilityId =
+                        userSnap.exists() && userSnap.data().facilityId
+                            ? userSnap.data().facilityId
+                            : user.uid;
                 }
-            } catch (err) {
+            } catch (_) {
                 facilityId = user.uid;
             }
-            if (facilityId) {
-                sessionStorage.setItem("activeFacilityId", facilityId);
-            }
+        }
+
+        sessionStorage.setItem("activeUid", user.uid);
+        if (facilityId) {
+            sessionStorage.setItem("activeFacilityId", facilityId);
         }
 
         onResolved(facilityId);
@@ -133,29 +139,54 @@ export async function saveItrPatientRecord({
     let generatedCustomId = "";
 
     // 1. Transactional Counter Management
-    try {
-        const counterDocRef = doc(db, "facility_counters", facilityId);
-        await runTransaction(db, async (transaction) => {
-            const counterDoc = await transaction.get(counterDocRef);
-            const currentSeq = counterDoc.exists() ? (counterDoc.data().currentSequence || 0) : 0;
-            const nextIndex = currentSeq + 1;
-            generatedCustomId = `${acronym}-${String(nextIndex).padStart(3, '0')}`;
-            transaction.set(
-                counterDocRef,
-                {
-                    currentSequence: nextIndex,
-                    lastUpdated: serverTimestamp()
-                },
-                { merge: true }
-            );
-        });
-    } catch (counterError) {
-        console.warn("Counter transaction bypassed, using fallback timestamp ID:", counterError);
+    if (facilityId) {
+        try {
+            const counterDocRef = doc(db, "facility_counters", facilityId);
+            await runTransaction(db, async (transaction) => {
+                const counterDoc = await transaction.get(counterDocRef);
+                const currentSeq = counterDoc.exists() ? (counterDoc.data().currentSequence || 0) : 0;
+                const nextIndex = currentSeq + 1;
+                generatedCustomId = `${acronym}-${String(nextIndex).padStart(3, '0')}`;
+                transaction.set(
+                    counterDocRef,
+                    {
+                        currentSequence: nextIndex,
+                        lastUpdated: serverTimestamp()
+                    },
+                    { merge: true }
+                );
+            });
+        } catch (counterError) {
+            console.warn("Counter transaction bypassed, using fallback timestamp ID:", counterError);
+            generatedCustomId = `${acronym}-${Date.now().toString().slice(-4)}`;
+        }
+    } else {
         generatedCustomId = `${acronym}-${Date.now().toString().slice(-4)}`;
     }
 
     const fullItrDisplayString = formPayload.itrDisplayNo || generatedCustomId;
     const finalCaseId = prefillDocId || generatedCustomId;
+
+    const newHistoryEntry = {
+        action: "Record Registered",
+        timestamp: new Date().toISOString(),
+        personnel: personnelName,
+        details: prefillDocId
+            ? `Mobile QR pre-fill (${prefillDocId}) claimed and completed under ITR No. ${fullItrDisplayString}. Day 0 administered.`
+            : `Initial consultation completed under ITR No. ${fullItrDisplayString}. Day 0 administered.`
+    };
+
+    let existingLogs = [];
+    if (prefillDocId) {
+        try {
+            const existingSnap = await getDoc(doc(db, "patients", prefillDocId));
+            if (existingSnap.exists() && Array.isArray(existingSnap.data().historyLogs)) {
+                existingLogs = existingSnap.data().historyLogs;
+            }
+        } catch (_) {
+            // Ignore read error and proceed with new history entry
+        }
+    }
 
     const finalPayload = {
         ...formPayload,
@@ -170,16 +201,7 @@ export async function saveItrPatientRecord({
         claimedByAbtcId: facilityId,
         currentDayDose: "Day 0",
         updatedAt: serverTimestamp(),
-        historyLogs: [
-            {
-                action: "Record Registered",
-                timestamp: new Date().toISOString(),
-                personnel: personnelName,
-                details: prefillDocId
-                    ? `Mobile QR pre-fill (${prefillDocId}) claimed and completed under ITR No. ${fullItrDisplayString}. Day 0 administered.`
-                    : `Initial consultation completed under ITR No. ${fullItrDisplayString}. Day 0 administered.`
-            }
-        ]
+        historyLogs: [...existingLogs, newHistoryEntry]
     };
 
     // 2. Persist to `patients`

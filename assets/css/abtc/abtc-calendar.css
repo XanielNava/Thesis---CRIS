@@ -12,7 +12,7 @@
   --text-muted: #8a6a52;
   --success: #2b8a3e;
   --danger: #dc3545;
-  --transition-smooth: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-smooth: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 * {
@@ -30,132 +30,13 @@ body {
 
 .container {
   display: flex;
-  height: 100vh;
-}
-
-/* ================= NAVY UNIVERSAL SIDEBAR ================= */
-.sidebar {
-  width: 280px;
-  background-color: var(--sidebar-bg);
-  color: white;
-  display: flex;
-  flex-direction: column;
-  padding: 30px 20px;
-  flex-shrink: 0;
-  z-index: 1000;
-  overflow-x: hidden;
-  height: 100vh;
-}
-
-.logo-section-fixed {
-  text-align: center;
-  margin-bottom: 25px;
-  flex-shrink: 0;
-  height: 174.78px !important;
-}
-
-.logo-image {
-  width: 90px;
-  height: auto;
-  margin: 0 auto 10px;
-  display: block;
-  object-fit: contain;
-}
-
-.logo-section-fixed p {
-  font-size: 11px;
-  line-height: 1.4;
-  margin-bottom: 12px;
-  opacity: 0.9;
-}
-
-.role-badge {
-  background-color: var(--sunset-yellow);
-  color: var(--text-dark);
-  font-size: 10px;
-  font-weight: 800;
-  padding: 5px 12px;
-  border-radius: 4px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  display: inline-block;
-}
-
-.menu {
-  flex-grow: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  overflow-y: auto;
-  overflow-x: hidden;
-  margin-bottom: 20px;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
-
-.menu::-webkit-scrollbar {
-  display: none;
-  width: 0;
-  height: 0;
-}
-
-.menu-item {
-  width: 100%;
-  padding: 12px 18px;
-  background-color: rgba(255, 255, 255, 0.08);
-  color: white;
-  font-weight: 500;
-  font-size: 14px;
-  border-radius: 10px;
-  transition: var(--transition-smooth);
-  text-decoration: none;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  border: none;
-  cursor: pointer;
-  box-sizing: border-box;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex-shrink: 0;
-}
-
-.menu-item:hover:not(.active) {
-  background-color: rgba(255, 255, 255, 0.15);
-  transform: translateX(4px);
-  color: var(--sunset-yellow);
-}
-
-.menu-item.active {
-  background-color: #FFFFFF !important;
-  color: var(--sidebar-bg) !important;
-  font-weight: 700;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-}
-
-.footer-nav {
-  padding-top: 18px;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  flex-shrink: 0;
-}
-
-.logout { 
-  background-color: rgba(220, 53, 69, 0.25) !important; 
-  color: #ff8b8b !important; 
-}
-
-.logout:hover { 
-  background-color: rgba(220, 53, 69, 0.45) !important; 
-  color: #fff !important; 
+  min-height: 100vh;
 }
 
 /* ================= MAIN CONTENT BOUNDS FRAME ================= */
 .main-content {
-  flex-grow: 1;
+  flex: 1;
+  min-width: 0;
   padding: 25px 30px;
   overflow-y: auto;
 }
@@ -167,7 +48,7 @@ body {
   background: linear-gradient(90deg, var(--sunset-orange), var(--sunset-gold));
   padding: 18px 28px;
   border-radius: 14px;
-  color: white;
+  color: #ffffff;
   margin-bottom: 22px;
   box-shadow: 0 4px 12px rgba(234, 97, 19, 0.2);
 }
@@ -176,12 +57,11 @@ body {
   font-size: 20px;
   font-weight: 900;
   letter-spacing: 0.5px;
-  margin: 0;
 }
 
 .header-title span {
   font-size: 12px;
-  opacity: 0.9;
+  opacity: 0.92;
 }
 
 .user-profile-top {
@@ -215,7 +95,6 @@ body {
   align-items: start;
 }
 
-/* Left Panel: Upcoming Scheduled Doses Queue */
 .side-panel-card {
   background: var(--surface);
   border: 1px solid var(--border-tint);
@@ -232,7 +111,6 @@ body {
 }
 
 .side-panel-title {
-  margin: 0;
   font-size: 16px;
   color: var(--sidebar-bg);
   font-weight: 800;
@@ -246,7 +124,7 @@ body {
 }
 
 .side-panel-subtitle {
-  margin: 4px 0 12px 0;
+  margin: 4px 0 12px;
   font-size: 12px;
   color: var(--text-muted);
 }
@@ -328,7 +206,7 @@ body {
   color: var(--text-muted);
 }
 
-/* Right Panel: Monthly Calendar Grid */
+/* ================= MONTHLY CALENDAR GRID ================= */
 .calendar-main-card {
   background: var(--surface);
   border: 1px solid var(--border-tint);
@@ -374,11 +252,14 @@ body {
   color: var(--sunset-orange);
 }
 
-/* ================= EQUAL-SIZED CALENDAR GRID CELLS ================= */
 .month-grid {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
   gap: 6px;
+}
+
+.calendar-days-grid {
+  margin-top: 8px;
 }
 
 .day-header {
@@ -400,7 +281,6 @@ body {
   flex-direction: column;
   gap: 4px;
   cursor: pointer;
-  box-sizing: border-box;
   transition: var(--transition-smooth);
   overflow: hidden;
 }
@@ -438,10 +318,8 @@ body {
 
 .cell-events::-webkit-scrollbar {
   display: none;
-  width: 0;
 }
 
-/* Event Badges */
 .event-badge {
   font-size: 10px;
   padding: 2px 6px;
@@ -453,8 +331,13 @@ body {
   flex-shrink: 0;
 }
 
+.event-badge.is-done {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+
 .badge-day0  { background: #ffe3e3; color: #dc3545; }
-.badge-day3  { background: #fff3bf; color: #f59f00; }
+.badge-day3  { background: #fff3bf; color: #b26b00; }
 .badge-day7  { background: #d3f9d8; color: #2b8a3e; }
 .badge-day14 { background: #e7f5ff; color: #1971c2; }
 .badge-day28 { background: #f3d9fa; color: #9c36b5; }
@@ -462,8 +345,7 @@ body {
 /* ================= MODALS & OVERLAYS ================= */
 .modal-overlay {
   position: fixed;
-  top: 0;
-  left: 0;
+  inset: 0;
   width: 100vw;
   height: 100vh;
   background: rgba(26, 35, 78, 0.6);
@@ -472,21 +354,30 @@ body {
   align-items: center;
   justify-content: center;
   z-index: 2500;
+  padding: 16px;
 }
 
 .modal-overlay.active {
   display: flex;
 }
 
+.modal-overlay.dose-confirm-overlay {
+  z-index: 2600;
+}
+
 .calendar-modal {
   background: #ffffff;
-  width: 90%;
+  width: 100%;
   max-width: 500px;
   border-radius: 14px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
   overflow: hidden;
   animation: fadeInModal 0.2s ease-out;
   border: 1px solid var(--border-tint);
+}
+
+.calendar-modal.dose-confirm-modal {
+  max-width: 470px;
 }
 
 @keyframes fadeInModal {
@@ -505,34 +396,30 @@ body {
 }
 
 .calendar-modal-header h3 {
-  margin: 0;
   font-size: 17px;
   font-weight: 900;
-  color: #ffffff !important;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  color: #ffffff;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .calendar-modal-header h3 i {
-  color: var(--sunset-cream) !important;
-  filter: drop-shadow(0 1px 2px rgba(0,0,0,0.3));
+  color: var(--sunset-cream);
 }
 
 .modal-sub-label {
   font-size: 12px;
-  color: #ffffff !important;
+  color: #ffffff;
   font-weight: 600;
   opacity: 0.95;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
 }
 
 .modal-close-x {
   background: rgba(255, 255, 255, 0.25);
   border: 1px solid rgba(255, 255, 255, 0.4);
   font-size: 20px;
-  color: #ffffff !important;
+  color: #ffffff;
   cursor: pointer;
   width: 30px;
   height: 30px;
@@ -549,18 +436,22 @@ body {
 
 .calendar-modal-body {
   padding: 20px;
-  max-height: 380px;
+  max-height: 440px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-/* Modal Dose Cards */
+.calendar-modal-body.dose-confirm-body {
+  max-height: 70vh;
+}
+
 .modal-dose-card {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 12px;
   background: #fffcf5;
   border: 1px solid var(--border-tint);
   border-left: 4px solid var(--sidebar-bg);
@@ -577,7 +468,7 @@ body {
 .modal-patient-info {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 
 .modal-patient-name {
@@ -592,6 +483,33 @@ body {
   font-weight: 600;
 }
 
+.dose-done-label {
+  color: var(--success);
+  font-weight: 700;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.btn-mark-administered {
+  background-color: var(--sunset-orange);
+  color: #ffffff;
+  border: none;
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition: var(--transition-smooth);
+}
+
+.btn-mark-administered:hover {
+  background-color: var(--sidebar-bg);
+}
+
 .modal-empty-state {
   text-align: center;
   padding: 30px 10px;
@@ -604,6 +522,16 @@ body {
   color: var(--sunset-gold);
 }
 
+.modal-empty-state h4 {
+  font-size: 16px;
+  color: #495057;
+}
+
+.modal-empty-state p {
+  margin-top: 4px;
+  font-size: 13px;
+}
+
 .calendar-modal-footer {
   padding: 14px 20px;
   border-top: 1px solid var(--border-tint);
@@ -611,11 +539,17 @@ body {
   background: var(--main-bg);
 }
 
+.calendar-modal-footer.confirm-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .btn-modal-close {
   background: var(--text-muted);
   color: #ffffff;
   border: none;
-  padding: 8px 18px;
+  padding: 8px 16px;
   border-radius: 8px;
   font-weight: 700;
   font-size: 13px;
@@ -627,10 +561,10 @@ body {
   background: var(--text-dark);
 }
 
-.btn-primary-action {
-  background-color: var(--sunset-orange);
-  color: white;
-  padding: 10px 20px;
+.btn-primary-action.btn-confirm-dose {
+  background-color: var(--success);
+  color: #ffffff;
+  padding: 8px 18px;
   border: none;
   border-radius: 8px;
   font-weight: 700;
@@ -642,24 +576,38 @@ body {
   transition: var(--transition-smooth);
 }
 
-.btn-primary-action:hover {
-  background-color: var(--sidebar-bg);
+.btn-primary-action.btn-confirm-dose:hover {
+  filter: brightness(0.94);
 }
 
-/* ================= VACCINE SUPPLY OPTION CARDS (UNIFORM) ================= */
+/* ================= VACCINE SUPPLY OPTION CARDS ================= */
+.confirm-patient-summary {
+  margin-bottom: 14px;
+  font-size: 13.5px;
+  color: var(--text-dark);
+  line-height: 1.45;
+}
+
+.field-section-label {
+  display: block;
+  font-weight: 700;
+  font-size: 12.5px;
+  color: var(--sidebar-bg);
+  margin-bottom: 8px;
+}
+
 .supply-card-option {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 10px;
-  padding: 12px 14px;
+  margin-bottom: 8px;
+  padding: 11px 14px;
   border-radius: 10px;
   border: 1px solid var(--border-tint);
   background-color: #fffcf5;
   transition: var(--transition-smooth);
-  box-sizing: border-box;
-  min-height: 52px;
+  min-height: 50px;
 }
 
 .supply-card-option:hover {
@@ -667,7 +615,6 @@ body {
   background-color: var(--sunset-cream);
 }
 
-/* Inner Label Wrapper */
 .supply-option-label {
   display: flex;
   align-items: center;
@@ -675,12 +622,10 @@ body {
   font-size: 13px;
   color: var(--text-dark);
   cursor: pointer;
-  margin: 0;
   flex-grow: 1;
   user-select: none;
 }
 
-/* Radio Button Styling */
 .supply-card-option input[type="radio"] {
   appearance: none;
   -webkit-appearance: none;
@@ -693,7 +638,6 @@ body {
   flex-shrink: 0;
   display: inline-grid;
   place-content: center;
-  margin: 0;
   transition: var(--transition-smooth);
 }
 
@@ -715,7 +659,6 @@ body {
   transform: scale(1);
 }
 
-/* Active Selected Card Outline Highlight */
 .supply-card-option:has(input[type="radio"]:checked) {
   border-color: var(--sunset-orange);
   background-color: var(--sunset-cream);
@@ -743,21 +686,71 @@ body {
   background-color: var(--sunset-orange);
 }
 
-#pharmacyInputWrap {
-  opacity: 0.4;
-  transition: opacity 0.25s ease, transform 0.25s ease;
+.purchased-fields-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-tint);
+  background: #fffdf8;
+  opacity: 0.45;
   pointer-events: none;
-  margin-top: 8px;
+  transition: var(--transition-smooth);
 }
 
-#confirmPharmacyName:focus {
-  border-color: var(--sunset-orange) !important;
+.purchased-fields-wrap.is-active {
+  opacity: 1;
+  pointer-events: auto;
+  border-color: var(--sunset-gold);
+}
+
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.field-group label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-dark);
+}
+
+.required-mark {
+  color: var(--danger);
+}
+
+.optional-note {
+  font-weight: 400;
+  font-style: italic;
+  color: var(--text-muted);
+}
+
+.field-group input {
+  width: 100%;
+  padding: 9px 12px;
+  font-size: 13px;
+  font-family: 'Lato', sans-serif;
+  color: var(--text-dark);
+  border: 1px solid var(--border-tint);
+  border-radius: 8px;
+  outline: none;
+  background: #ffffff;
+}
+
+.field-group input:focus {
+  border-color: var(--sunset-orange);
   box-shadow: 0 0 0 2px var(--sunset-cream);
 }
 
-/* RESPONSIVE QUERY */
 @media (max-width: 1024px) {
   .calendar-dashboard-grid {
     grid-template-columns: 1fr;
+  }
+
+  .side-panel-card {
+    max-height: none;
   }
 }

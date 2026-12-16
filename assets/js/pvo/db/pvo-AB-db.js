@@ -1,206 +1,446 @@
 /* ==========================================================================
-   CRIS PVO MODULE — ANIMAL BITE & RABIES CASES DATABASE SERVICE (pvo-AB-db.js)
+   CRIS PVO MODULE — ANIMAL SURVEILLANCE & VACCINATION DATABASE SERVICE
+   Strictly isolates Live System Data (`animal_owners`, `patients`) from
+   Archived Historical Data (`pvo_rabies_cases`).
    ========================================================================== */
 
 import { auth, db } from '../../firebase/firebase-config.js';
-import { signOut } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
+import {
+    onAuthStateChanged,
+    signOut
+} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
 import {
     collection,
-    getDocs,
-    onSnapshot
+    getDocs
 } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 
-/**
- * Fetches base PVO municipal rabies surveillance rows from `pvo_rabies_cases`
- * (with fallback to `rabies_cases` or `legacy-summary`).
- */
-export async function fetchPvoAnimalBiteCases() {
-    let records = [];
+const OWNERS_COLLECTION = 'animal_owners';
+const PATIENTS_COLLECTION = 'patients';
 
-    try {
-        let snapshot = await getDocs(collection(db, 'pvo_rabies_cases'));
-        if (!snapshot || snapshot.empty) {
-            snapshot = await getDocs(collection(db, 'rabies_cases'));
-        }
+/* ================= AUTH SESSION READY HELPER ================= */
+function waitForAuthReady() {
+    if (!auth) return Promise.resolve(null);
+    if (auth.currentUser) return Promise.resolve(auth.currentUser);
 
-        if (snapshot && !snapshot.empty) {
-            snapshot.forEach((docSnap) => {
-                const data = docSnap.data() || {};
-                
-                // Flexible property getter for any key variation (spaced, camelCase, capitalized)
-                const getVal = (keys) => {
-                    for (const k of keys) {
-                        if (data[k] !== undefined && data[k] !== null) return data[k];
-                        const foundKey = Object.keys(data).find(
-                            realKey => realKey.trim().toLowerCase() === k.trim().toLowerCase()
-                        );
-                        if (foundKey && data[foundKey] !== undefined && data[foundKey] !== null) {
-                            return data[foundKey];
-                        }
-                    }
-                    return undefined;
-                };
+    return new Promise((resolve) => {
+        let settled = false;
+        const timer = setTimeout(() => {
+            if (!settled) {
+                settled = true;
+                resolve(auth.currentUser || null);
+            }
+        }, 2500);
 
-                const municipality = String(
-                    getVal(['Mun/City', 'municipality', 'city', 'facilityName']) || docSnap.id || 'Unknown'
-                ).trim();
+        const unsubscribe = onAuthStateChanged(auth, (user) => {
+            if (!settled) {
+                settled = true;
+                clearTimeout(timer);
+                unsubscribe();
+                resolve(user);
+            }
+        });
+    });
+}
 
-                if (
-                    municipality.toLowerCase() === 'total' ||
-                    municipality.toLowerCase().includes('municipality')
-                ) {
-                    return;
-                }
+/* ================= ILOILO MUNICIPALITY → LEGISLATIVE DISTRICT MAP ================= */
+const ILOILO_DISTRICT_MAP = {
+    // 1st District
+    guimbal: '1st District',
+    igbaras: '1st District',
+    miagao: '1st District',
+    oton: '1st District',
+    'san joaquin': '1st District',
+    tigbauan: '1st District',
+    tubungan: '1st District',
+    // 2nd District
+    alimodian: '2nd District',
+    leganes: '2nd District',
+    leon: '2nd District',
+    'new lucena': '2nd District',
+    pavia: '2nd District',
+    'san miguel': '2nd District',
+    'santa barbara': '2nd District',
+    'sta. barbara': '2nd District',
+    zarraga: '2nd District',
+    // 3rd District
+    badiangan: '3rd District',
+    bingawan: '3rd District',
+    cabatuan: '3rd District',
+    calinog: '3rd District',
+    janiuay: '3rd District',
+    lambunao: '3rd District',
+    maasin: '3rd District',
+    mina: '3rd District',
+    pototan: '3rd District',
+    // 4th District
+    anilao: '4th District',
+    banate: '4th District',
+    'barotac nuevo': '4th District',
+    dingle: '4th District',
+    duenas: '4th District',
+    dueñas: '4th District',
+    dumangas: '4th District',
+    passi: '4th District',
+    'san enrique': '4th District',
+    // 5th District
+    ajuy: '5th District',
+    balasan: '5th District',
+    'barotac viejo': '5th District',
+    batad: '5th District',
+    carles: '5th District',
+    concepcion: '5th District',
+    estancia: '5th District',
+    lemery: '5th District',
+    'san dionisio': '5th District',
+    'san rafael': '5th District',
+    sara: '5th District',
+    // Lone / HUC (including Iloilo City districts)
+    iloilo: 'Lone District',
+    jaro: 'Lone District',
+    mandurriao: 'Lone District',
+    molo: 'Lone District',
+    arevalo: 'Lone District',
+    'villa arevalo': 'Lone District',
+    'la paz': 'Lone District',
+    lapuz: 'Lone District'
+};
 
-                // Clean district name and remove N/A or empty values
-                let rawDistrict = String(getVal(['District', 'district']) || '').trim();
-                if (rawDistrict.toUpperCase() === 'N/A' || !rawDistrict) {
-                    rawDistrict = '';
-                }
+function normalizeMunicipality(raw) {
+    const cleaned = String(raw || '')
+        .trim()
+        .replace(/^municipality of\s+/i, '')
+        .replace(/^city of\s+/i, '')
+        .trim();
+    return cleaned || 'Unspecified';
+}
 
-                const dogPop = Number(getVal(['Dog Population', 'dogPopulation', 'dogPop']) || 0);
-                const vDogs = Number(getVal(['Vaccinated Dogs', 'vaccinatedDogs', 'vDogs']) || 0);
-                const vCats = Number(getVal(['Vaccinated Cats', 'vaccinatedCats', 'vCats']) || 0);
-                
-                const rawPct = getVal(['% of Vaccination', 'vaccinationPercentage', 'vaccinationPct']);
-                const computedPct =
-                    rawPct !== undefined && rawPct !== null && !isNaN(Number(rawPct))
-                        ? Number(rawPct)
-                        : dogPop > 0
-                        ? Number(((vDogs / dogPop) * 100).toFixed(2))
-                        : 0;
-
-                const humanDeathVal = Number(getVal(['Human Death', 'humanDeath', 'humanDeaths', 'hr', 'deaths']) || 0);
-                const castratedVal = Number(getVal(['Castrated', 'castrated']) || 0);
-                const spayedVal = Number(getVal(['Spayed', 'spayed']) || 0);
-                const headSamplesVal = Number(getVal(['No. of head samples submitted to:', 'headSamplesSubmitted', 'headSamples']) || 0);
-                const rabiesPosVal = Number(getVal(['Rabies Positive', 'rabiesPositive', 'positive']) || 0);
-                const rabiesNegVal = Number(getVal(['Rabies Negative', 'rabiesNegative', 'negative']) || 0);
-
-                records.push({
-                    id: docSnap.id,
-                    district: rawDistrict,
-                    municipality,
-                    year: Number(getVal(['year'])) || new Date().getFullYear(),
-                    dogPopulation: dogPop,
-                    vaccinatedDogs: vDogs,
-                    vaccinatedCats: vCats,
-                    vaccinationPercentage: computedPct,
-                    castrated: castratedVal,
-                    spayed: spayedVal,
-                    headSamplesSubmitted: headSamplesVal,
-                    rabiesPositive: rabiesPosVal,
-                    rabiesNegative: rabiesNegVal,
-                    baseHumanDeath: humanDeathVal,
-                    humanDeath: humanDeathVal,
-                    documentOrder: Number(getVal(['documentOrder']) || 0)
-                });
-            });
-        }
-    } catch (err) {
-        console.error('❌ Error reading pvo_rabies_cases:', err);
+function resolveDistrict(rawDistrict, municipality) {
+    const cleanDist = String(rawDistrict || '').trim();
+    if (cleanDist && cleanDist.toUpperCase() !== 'N/A') {
+        return cleanDist;
     }
 
-    // Fallback if records array is still empty
-    if (records.length === 0) {
-        try {
-            let legacySnap = await getDocs(collection(db, 'legacy-summary'));
-            if (!legacySnap || legacySnap.empty) {
-                legacySnap = await getDocs(collection(db, 'pho-database', 'main', 'legacy-summary'));
+    const key = normalizeMunicipality(municipality)
+        .toLowerCase()
+        .replace(/\s+city$/i, '')
+        .trim();
+
+    return ILOILO_DISTRICT_MAP[key] || 'Unassigned';
+}
+
+function extractYearAndQuarter(rawDate) {
+    let dateObj = null;
+
+    if (rawDate && typeof rawDate.toDate === 'function') {
+        dateObj = rawDate.toDate();
+    } else if (rawDate && typeof rawDate.seconds === 'number') {
+        dateObj = new Date(rawDate.seconds * 1000);
+    } else if (typeof rawDate === 'string' && rawDate.trim() && rawDate.trim() !== 'N/A') {
+        const parsed = new Date(rawDate.trim());
+        if (!Number.isNaN(parsed.getTime())) dateObj = parsed;
+    } else if (rawDate instanceof Date && !Number.isNaN(rawDate.getTime())) {
+        dateObj = rawDate;
+    }
+
+    if (!dateObj) {
+        return { year: '', quarter: '' };
+    }
+
+    const year = String(dateObj.getFullYear());
+    const month = dateObj.getMonth();
+    const quarter = `Q${Math.floor(month / 3) + 1}`;
+    return { year, quarter };
+}
+
+/* ================= LIVE SOURCE 1: ANIMAL_OWNERS → VACCINATION ================= */
+async function fetchLiveVaccinationRecords() {
+    const snapshot = await getDocs(collection(db, OWNERS_COLLECTION));
+    const grouped = new Map();
+
+    snapshot.forEach((docSnap) => {
+        const data = docSnap.data() || {};
+        const municipality = normalizeMunicipality(
+            data.municipality || data.address?.cityMunicipality
+        );
+        const district = resolveDistrict(data.district, municipality);
+        const { year, quarter } = extractYearAndQuarter(data.createdAt || data.updatedAt);
+
+        const groupKey = `${district}|${municipality}|${year}|${quarter}`;
+        if (!grouped.has(groupKey)) {
+            grouped.set(groupKey, {
+                district,
+                municipality,
+                year,
+                quarter,
+                popDogs: 0,
+                popCats: 0,
+                popOthers: 0,
+                registeredOwners: 0,
+                registeredAnimals: 0,
+                vaccinatedDogs: 0,
+                vaccinatedCats: 0,
+                castrated: 0,
+                spayed: 0
+            });
+        }
+
+        const bucket = grouped.get(groupKey);
+        bucket.registeredOwners += 1;
+
+        const animals = Array.isArray(data.animals) ? data.animals : [];
+        animals.forEach((pet) => {
+            if (!pet || typeof pet !== 'object') return;
+            bucket.registeredAnimals += 1;
+
+            const species = String(pet.species || pet.animalType || '').trim().toLowerCase();
+            const status = String(pet.status || '').trim().toLowerCase();
+            const lastVax = String(pet.lastVax || '').trim();
+            const isVaccinated =
+                status === 'vaccinated' || (lastVax !== '' && lastVax.toUpperCase() !== 'N/A');
+
+            const neutered = String(pet.neutered || '').trim().toLowerCase();
+            const sex = String(pet.sex || '').trim().toLowerCase();
+
+            if (species === 'dog') {
+                bucket.popDogs += 1;
+                if (isVaccinated) bucket.vaccinatedDogs += 1;
+            } else if (species === 'cat') {
+                bucket.popCats += 1;
+                if (isVaccinated) bucket.vaccinatedCats += 1;
+            } else {
+                bucket.popOthers += 1;
             }
 
-            let order = 0;
-            legacySnap?.forEach((docSnap) => {
-                const data = docSnap.data() || {};
-                const rawName = String(
-                    (Array.isArray(data.rawData) ? data.rawData[0] : '') ||
-                        data.municipality ||
-                        data.facilityName ||
-                        docSnap.id ||
-                        ''
-                ).trim();
+            if (neutered === 'castrated' || (neutered === 'neutered' && sex === 'male')) {
+                bucket.castrated += 1;
+            } else if (neutered === 'spayed' || (neutered === 'neutered' && sex === 'female')) {
+                bucket.spayed += 1;
+            }
+        });
+    });
 
-                if (!rawName || rawName.toLowerCase().includes('abtc / health')) return;
-                order++;
+    return Array.from(grouped.values()).sort(
+        (a, b) => a.district.localeCompare(b.district) || a.municipality.localeCompare(b.municipality)
+    );
+}
 
-                const is24Col = Array.isArray(data.rawData) && data.rawData.length >= 17;
-                const hrDeaths = is24Col
-                    ? Number(data.rawData[12] || 0)
-                    : Number(data.hr || data.humanDeaths || 0);
+/* ================= LIVE SOURCE 2: PATIENTS → ANONYMIZED INCIDENTS ================= */
+async function fetchLiveIncidentRecords() {
+    const snapshot = await getDocs(collection(db, PATIENTS_COLLECTION));
+    const grouped = new Map();
 
-                records.push({
-                    id: docSnap.id,
-                    district: '',
-                    municipality: rawName,
-                    year: Number(data.year) || new Date().getFullYear(),
-                    dogPopulation: 0,
-                    vaccinatedDogs: 0,
-                    vaccinatedCats: 0,
-                    vaccinationPercentage: 0,
-                    castrated: 0,
-                    spayed: 0,
-                    headSamplesSubmitted: 0,
-                    rabiesPositive: 0,
-                    rabiesNegative: 0,
-                    baseHumanDeath: hrDeaths,
-                    humanDeath: hrDeaths,
-                    documentOrder: Number(data.documentOrder || order)
-                });
-            });
-        } catch (legacyErr) {
-            console.error('❌ Error reading legacy-summary fallback:', legacyErr);
+    snapshot.forEach((docSnap) => {
+        const data = docSnap.data() || {};
+        const statusLower = String(data.status || '').toLowerCase();
+
+        // Skip unclaimed mobile QR pre-fills still waiting for ABTC intake
+        if (
+            data.claimedByAbtc === false ||
+            data.abtcClaimed === false ||
+            statusLower.includes('pending abtc')
+        ) {
+            return;
         }
+
+        const exposure = data.exposure || {};
+        const patientMeta = data.patient || {};
+        const address = data.address || {};
+        const orders = data.physicianOrders || {};
+
+        // Anonymized location only (excludes patient names and personal street addresses)
+        const municipality = normalizeMunicipality(
+            exposure.municipality ||
+                data.incidentMunicipality ||
+                address.cityMunicipality ||
+                data.municipality ||
+                patientMeta.municipality
+        );
+        const district = resolveDistrict(
+            exposure.district || address.district || data.district,
+            municipality
+        );
+
+        const rawDate =
+            exposure.date ||
+            data.exposureDate ||
+            data.consultDateTime ||
+            (Array.isArray(data.historyLogs) && data.historyLogs[0]?.timestamp) ||
+            data.createdAt;
+        const { year, quarter } = extractYearAndQuarter(rawDate);
+
+        const groupKey = `${district}|${municipality}|${year}|${quarter}`;
+        if (!grouped.has(groupKey)) {
+            grouped.set(groupKey, {
+                district,
+                municipality,
+                year,
+                quarter,
+                patients: 0,
+                ageUnder15: 0,
+                age15Plus: 0,
+                male: 0,
+                female: 0,
+                bitingDog: 0,
+                bitingCat: 0,
+                bitingOthers: 0,
+                category1: 0,
+                category2: 0,
+                category3: 0,
+                underObservation: 0,
+                clearedObservation: 0
+            });
+        }
+
+        const bucket = grouped.get(groupKey);
+        bucket.patients += 1;
+
+        // Age (< 15 yrs vs. >= 15 yrs)
+        const rawAge = data.age ?? patientMeta.age ?? data.patientAge;
+        const ageNum = Number(rawAge);
+        if (!Number.isNaN(ageNum) && rawAge !== '' && rawAge !== null && rawAge !== undefined) {
+            if (ageNum < 15) bucket.ageUnder15 += 1;
+            else bucket.age15Plus += 1;
+        }
+
+        // Gender (Male / Female)
+        const gender = String(data.sex || data.gender || patientMeta.sex || patientMeta.gender || '')
+            .trim()
+            .toLowerCase();
+        if (gender === 'male' || gender === 'm') bucket.male += 1;
+        else if (gender === 'female' || gender === 'f') bucket.female += 1;
+
+        // Biting Animal (Dog / Cat / Others)
+        const animal = String(exposure.animalType || data.animalType || data.bitingAnimal || '')
+            .trim()
+            .toLowerCase();
+        if (animal === 'dog') bucket.bitingDog += 1;
+        else if (animal === 'cat') bucket.bitingCat += 1;
+        else bucket.bitingOthers += 1;
+
+        // Exposure Category (Category I / II / III)
+        const cat = String(
+            exposure.category || data.exposureCategory || data.classification || data.category || ''
+        )
+            .trim()
+            .toUpperCase();
+        if (cat === 'CATEGORY I' || cat === 'I' || cat === '1') bucket.category1 += 1;
+        else if (cat === 'CATEGORY II' || cat === 'II' || cat === '2') bucket.category2 += 1;
+        else if (cat === 'CATEGORY III' || cat === 'III' || cat === '3') bucket.category3 += 1;
+
+        // Animal Observation Status (matches ITR `physicianOrders.observeAnimal` & `animalStatus`)
+        const animalStatus = String(exposure.animalStatus || data.animalStatus || '')
+            .trim()
+            .toLowerCase();
+        const isCleared =
+            animalStatus.includes('clear') ||
+            animalStatus.includes('healthy after') ||
+            animalStatus.includes('complet');
+
+        if (isCleared) {
+            bucket.clearedObservation += 1;
+        } else if (
+            Boolean(orders.observeAnimal) ||
+            animalStatus.includes('observ') ||
+            animalStatus.includes('alive') ||
+            animalStatus.includes('caged') ||
+            animalStatus.includes('leashed') ||
+            animalStatus.includes('confined') ||
+            animalStatus.includes('quarantine')
+        ) {
+            bucket.underObservation += 1;
+        }
+    });
+
+    return Array.from(grouped.values()).sort(
+        (a, b) => a.district.localeCompare(b.district) || a.municipality.localeCompare(b.municipality)
+    );
+}
+
+/* ================= ARCHIVED HISTORICAL SOURCE: PVO_RABIES_CASES ================= */
+async function fetchHistoricalVaccinationRecords() {
+    let snapshot = await getDocs(collection(db, 'pvo_rabies_cases'));
+    if (!snapshot || snapshot.empty) {
+        snapshot = await getDocs(collection(db, 'rabies_cases'));
     }
+
+    const records = [];
+    snapshot.forEach((docSnap) => {
+        const data = docSnap.data() || {};
+        const getVal = (keys) => {
+            for (const k of keys) {
+                if (data[k] !== undefined && data[k] !== null) return data[k];
+                const match = Object.keys(data).find(
+                    (rk) => rk.trim().toLowerCase() === k.trim().toLowerCase()
+                );
+                if (match && data[match] !== undefined && data[match] !== null) {
+                    return data[match];
+                }
+            }
+            return undefined;
+        };
+
+        const rawMuni = String(
+            getVal(['Mun/City', 'municipality', 'city', 'facilityName']) || docSnap.id || ''
+        ).trim();
+
+        if (
+            !rawMuni ||
+            rawMuni.toLowerCase() === 'total' ||
+            rawMuni.toLowerCase().includes('municipality')
+        ) {
+            return;
+        }
+
+        const municipality = normalizeMunicipality(rawMuni);
+        const district = resolveDistrict(getVal(['District', 'district']), municipality);
+        const dogPop = Number(getVal(['Dog Population', 'dogPopulation', 'dogPop']) || 0);
+        const catPop = Number(getVal(['Cat Population', 'catPopulation', 'catPop']) || 0);
+        const otherPop = Number(getVal(['Other Population', 'otherPopulation']) || 0);
+
+        records.push({
+            district,
+            municipality,
+            year: String(getVal(['year']) || ''),
+            quarter: String(getVal(['quarter']) || ''),
+            popDogs: dogPop,
+            popCats: catPop,
+            popOthers: otherPop,
+            registeredOwners: Number(getVal(['Registered Owners', 'registeredOwners']) || 0),
+            registeredAnimals: Number(
+                getVal(['Registered Animals', 'registeredAnimals']) || dogPop + catPop + otherPop
+            ),
+            vaccinatedDogs: Number(getVal(['Vaccinated Dogs', 'vaccinatedDogs', 'vDogs']) || 0),
+            vaccinatedCats: Number(getVal(['Vaccinated Cats', 'vaccinatedCats', 'vCats']) || 0),
+            castrated: Number(getVal(['Castrated', 'castrated']) || 0),
+            spayed: Number(getVal(['Spayed', 'spayed']) || 0),
+            documentOrder: Number(getVal(['documentOrder']) || 0)
+        });
+    });
 
     records.sort((a, b) => a.documentOrder - b.documentOrder);
     return records;
 }
 
-/**
- * Real-time listener on `patients` that counts PHO-confirmed human rabies deaths
- */
-export function subscribeToConfirmedHumanDeathsByMunicipality(onDeathsMapUpdate) {
-    try {
-        return onSnapshot(
-            collection(db, 'patients'),
-            (snapshot) => {
-                const deathsByMun = new Map();
-                snapshot.forEach((docSnap) => {
-                    const data = docSnap.data() || {};
-                    const isConfirmed =
-                        data.isHumanRabies === true || data.mortalityFlag === 'Confirmed';
-                    if (!isConfirmed) return;
+/* ================= UNIFIED GATEWAY ================= */
+export async function fetchSurveillanceData({ source = 'live' } = {}) {
+    await waitForAuthReady();
 
-                    const rawMun = String(
-                        data.address?.cityMunicipality ||
-                            data.patient?.municipality ||
-                            data.municipality ||
-                            data.city ||
-                            ''
-                    )
-                        .trim()
-                        .toLowerCase();
-
-                    if (!rawMun) return;
-                    deathsByMun.set(rawMun, (deathsByMun.get(rawMun) || 0) + 1);
-                });
-
-                onDeathsMapUpdate(deathsByMun);
-            },
-            (err) => {
-                console.warn('Confirmed human deaths stream skipped:', err);
-                onDeathsMapUpdate(new Map());
-            }
-        );
-    } catch (e) {
-        console.warn('Patient snapshot subscription failed:', e);
-        return () => {};
+    if (source === 'historical') {
+        const vaccination = await fetchHistoricalVaccinationRecords();
+        return {
+            vaccination,
+            incidents: []
+        };
     }
+
+    const [vaccination, incidents] = await Promise.all([
+        fetchLiveVaccinationRecords(),
+        fetchLiveIncidentRecords()
+    ]);
+
+    return { vaccination, incidents };
 }
 
-/**
- * Signs out the active PVO Firebase Auth session.
- */
 export async function signOutPvoSession() {
     if (auth) {
         await signOut(auth);
