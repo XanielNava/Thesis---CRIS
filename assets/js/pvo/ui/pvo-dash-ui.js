@@ -1,20 +1,20 @@
 /* ==========================================================================
    CRIS PVO MODULE — DASHBOARD UI CONTROLLER (pvo-dash-ui.js)
-   Handles PVO KPI Cards (including Human Population), PHO Outbreak Alert
-   Banner, Surveillance Chart, Incident Logs, Epidemiological Summary, & Calendar.
+   Handles PVO KPI Cards (Total Animal Incidents, Animal Population,
+   Vaccination Coverage %, Animals Under Observation), PHO Outbreak Alert
+   Banner, Surveillance Chart, Anonymized Incident Log, & Calendar.
    ========================================================================== */
 
 import { auth } from '../../firebase/firebase-config.js';
 import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
 
 import {
+    waitForPvoAuthReady,
     fetchCurrentOfficerProfile,
-    fetchPvoHumanPopulationTotal,
-    fetchPvoSurveillanceMetrics,
+    subscribeToLiveAnimalRegistry,
     subscribeToLivePvoPatients,
     subscribeToPvoOutbreakAlerts,
     acknowledgePvoOutbreakAlert,
-    fetchRecentSurveillanceLogs,
     fetchCalendarEventsForMonth,
     getCalendarEvent,
     saveCalendarEvent,
@@ -22,10 +22,8 @@ import {
 } from '../db/pvo-dash-db.js';
 
 let surveillanceChart = null;
-let legacyCaseRecords = [];
-let liveCaseRecords = [];
-let cachedCaseRecords = [];
-let legacyLogsCache = [];
+let liveAnimalRecords = [];
+let liveIncidentRecords = [];
 let liveLogsCache = [];
 let activeOutbreakAlerts = [];
 let currentPvoOfficerName = 'PVO Surveillance Officer';
@@ -44,15 +42,15 @@ const esc = (v) =>
         "'": '&#39;'
     }[c]));
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
     initAuthWatcher();
     initSurveillanceChart();
     initCalendarSystem();
     wireOutbreakAlertBanner();
     wireLogoutButton();
-    loadHumanPopulationCard();
-    loadDashboardMetrics();
-    loadSurveillanceLogsTable();
+
+    await waitForPvoAuthReady();
+    startRealtimeStreams();
 });
 
 function initAuthWatcher() {
@@ -85,41 +83,35 @@ function initAuthWatcher() {
     });
 }
 
-async function loadHumanPopulationCard() {
-    const popElem = document.getElementById('humanPopulation');
-    if (!popElem) return;
+function startRealtimeStreams() {
+    subscribeToLiveAnimalRegistry((animals) => {
+        liveAnimalRecords = animals;
+        rebuildDashboardState();
+    });
 
-    const totalPop = await fetchPvoHumanPopulationTotal();
-    popElem.textContent = totalPop > 0 ? totalPop.toLocaleString() : '0';
+    subscribeToLivePvoPatients(({ liveIncidentsMetrics, liveIncidentLogs }) => {
+        liveIncidentRecords = liveIncidentsMetrics;
+        liveLogsCache = liveIncidentLogs;
+        rebuildDashboardState();
+        renderSurveillanceLogs();
+    });
+
+    subscribeToPvoOutbreakAlerts((alerts) => {
+        activeOutbreakAlerts = alerts;
+        renderOutbreakAlertBanner();
+    });
 }
 
-async function loadDashboardMetrics() {
-    try {
-        legacyCaseRecords = await fetchPvoSurveillanceMetrics();
-        rebuildMergedMetrics();
-
-        subscribeToLivePvoPatients(({ liveMetrics, liveIncidents }) => {
-            liveCaseRecords = liveMetrics;
-            liveLogsCache = liveIncidents;
-            rebuildMergedMetrics();
-            renderCombinedSurveillanceLogs();
-        });
-
-        subscribeToPvoOutbreakAlerts((alerts) => {
-            activeOutbreakAlerts = alerts;
-            renderOutbreakAlertBanner();
-        });
-    } catch (err) {
-        console.error('Dashboard metric load error:', err);
-    }
-}
-
-function rebuildMergedMetrics() {
-    cachedCaseRecords = [...legacyCaseRecords, ...liveCaseRecords];
+function rebuildDashboardState() {
     availableSurveillanceYears.clear();
 
-    cachedCaseRecords.forEach((r) => {
+    liveIncidentRecords.forEach((r) => {
         if (r.year) availableSurveillanceYears.add(Number(r.year));
+    });
+
+    liveAnimalRecords.forEach((a) => {
+        if (a.regYear) availableSurveillanceYears.add(Number(a.regYear));
+        if (a.vaxYear) availableSurveillanceYears.add(Number(a.vaxYear));
     });
 
     populateFilters();
@@ -160,46 +152,73 @@ function populateFilters() {
     }
 }
 
+function matchesYearMonth(year, month, selectedYear, selectedMonth) {
+    if (selectedYear !== 'all' && String(year || '') !== String(selectedYear)) {
+        return false;
+    }
+    if (selectedMonth !== 'all' && month !== parseInt(selectedMonth, 10)) {
+        return false;
+    }
+    return true;
+}
+
 function updateStatistics() {
     const yearFilter = document.getElementById('yearFilter');
     const monthFilter = document.getElementById('monthFilter');
     const selectedYear = yearFilter ? yearFilter.value : 'all';
     const selectedMonth = monthFilter ? monthFilter.value : 'all';
 
-    let filtered = cachedCaseRecords;
-    if (selectedYear !== 'all') {
-        filtered = filtered.filter((item) => String(item.year) === String(selectedYear));
-    }
-    if (selectedMonth !== 'all') {
-        filtered = filtered.filter((item) => item.month === parseInt(selectedMonth, 10));
-    }
-
-    let totalBites = 0;
-    let totalVaccinated = 0;
-    let totalConfirmed = 0;
+    // 1. Live Animal Incidents & Animals Under Observation (from `patients`)
+    let totalIncidents = 0;
     let totalObserved = 0;
 
-    filtered.forEach((record) => {
-        totalBites += record.bites;
-        totalVaccinated += record.vaccinations;
-        totalConfirmed += record.confirmed;
-        totalObserved += record.observed || 0;
+    liveIncidentRecords.forEach((rec) => {
+        if (!matchesYearMonth(rec.year, rec.month, selectedYear, selectedMonth)) return;
+        totalIncidents += rec.incidents || 0;
+        totalObserved += rec.observed || 0;
     });
 
-    const totalBiteElem = document.getElementById('totalBiteCases');
-    const confirmedElem = document.getElementById('confirmedRabiesCases');
+    // 2. Live Animal Population & Vaccination Coverage % (from `animal_owners`)
+    let totalAnimalPop = 0;
+    let totalVaccinated = 0;
+    let dogCount = 0;
+    let catCount = 0;
+
+    liveAnimalRecords.forEach((pet) => {
+        if (matchesYearMonth(pet.regYear, pet.regMonth, selectedYear, selectedMonth)) {
+            totalAnimalPop += 1;
+            if (pet.species === 'dog') dogCount += 1;
+            else if (pet.species === 'cat') catCount += 1;
+        }
+
+        if (
+            pet.isVaccinated &&
+            matchesYearMonth(pet.vaxYear, pet.vaxMonth, selectedYear, selectedMonth)
+        ) {
+            totalVaccinated += 1;
+        }
+    });
+
+    const coverageRate =
+        totalAnimalPop > 0 ? ((totalVaccinated / totalAnimalPop) * 100).toFixed(2) : '0.00';
+
+    const totalIncidentsElem = document.getElementById('totalBiteCases');
+    const populationElem = document.getElementById('animalPopulationTotal');
+    const popBadgeElem = document.getElementById('animalPopBreakdownBadge');
     const coverageElem = document.getElementById('vaccinationCoverage');
+    const vacBadgeElem = document.getElementById('vaccinationCountBadge');
     const observedElem = document.getElementById('animalsObserved');
 
-    if (totalBiteElem) totalBiteElem.textContent = totalBites.toLocaleString();
-    if (confirmedElem) confirmedElem.textContent = totalConfirmed.toLocaleString();
-    if (coverageElem) {
-        const coverageRate = totalBites > 0 ? ((totalVaccinated / totalBites) * 100).toFixed(0) : 0;
-        coverageElem.textContent = `${coverageRate}%`;
+    if (totalIncidentsElem) totalIncidentsElem.textContent = totalIncidents.toLocaleString();
+    if (populationElem) populationElem.textContent = totalAnimalPop.toLocaleString();
+    if (popBadgeElem) {
+        popBadgeElem.textContent = `${dogCount.toLocaleString()} Dogs • ${catCount.toLocaleString()} Cats`;
     }
-    if (observedElem) {
-        observedElem.textContent = totalObserved.toLocaleString();
+    if (coverageElem) coverageElem.textContent = `${coverageRate}%`;
+    if (vacBadgeElem) {
+        vacBadgeElem.textContent = `${totalVaccinated.toLocaleString()} Vaccinated (Target: 70%)`;
     }
+    if (observedElem) observedElem.textContent = totalObserved.toLocaleString();
 }
 
 /* ==========================================================================
@@ -266,7 +285,7 @@ function initSurveillanceChart() {
             labels: shortMonths,
             datasets: [
                 {
-                    label: 'Animal Bite Cases',
+                    label: 'Animal Bite Incidents',
                     data: new Array(12).fill(0),
                     borderColor: '#e65100',
                     backgroundColor: 'rgba(230, 81, 0, 0.08)',
@@ -297,50 +316,57 @@ function updateChartData() {
     const yearFilter = document.getElementById('yearFilter');
     const metricSelect = document.getElementById('chartMetricSelect');
     const selectedYear = yearFilter ? yearFilter.value : 'all';
-    const selectedMetric = metricSelect ? metricSelect.value : 'bites';
-
-    let filtered = cachedCaseRecords;
-    if (selectedYear !== 'all') {
-        filtered = filtered.filter((item) => String(item.year) === String(selectedYear));
-    }
+    const selectedMetric = metricSelect ? metricSelect.value : 'incidents';
 
     const monthlyAggregation = new Array(12).fill(0);
-    filtered.forEach((record) => {
-        if (record.month !== null && record.month >= 0 && record.month < 12) {
-            if (selectedMetric === 'vaccinations') {
-                monthlyAggregation[record.month] += record.vaccinations;
-            } else if (selectedMetric === 'confirmed') {
-                monthlyAggregation[record.month] += record.confirmed;
-            } else {
-                monthlyAggregation[record.month] += record.bites;
+
+    if (selectedMetric === 'vaccinations') {
+        surveillanceChart.data.datasets[0].label = 'Animals Vaccinated';
+        liveAnimalRecords.forEach((pet) => {
+            if (!pet.isVaccinated) return;
+            if (selectedYear !== 'all' && String(pet.vaxYear || '') !== String(selectedYear)) {
+                return;
             }
-        }
-    });
+            if (pet.vaxMonth !== null && pet.vaxMonth >= 0 && pet.vaxMonth < 12) {
+                monthlyAggregation[pet.vaxMonth] += 1;
+            }
+        });
+    } else if (selectedMetric === 'observed') {
+        surveillanceChart.data.datasets[0].label = 'Animals Under Observation';
+        liveIncidentRecords.forEach((rec) => {
+            if (selectedYear !== 'all' && String(rec.year || '') !== String(selectedYear)) {
+                return;
+            }
+            if (rec.month !== null && rec.month >= 0 && rec.month < 12) {
+                monthlyAggregation[rec.month] += rec.observed || 0;
+            }
+        });
+    } else {
+        surveillanceChart.data.datasets[0].label = 'Animal Bite Incidents';
+        liveIncidentRecords.forEach((rec) => {
+            if (selectedYear !== 'all' && String(rec.year || '') !== String(selectedYear)) {
+                return;
+            }
+            if (rec.month !== null && rec.month >= 0 && rec.month < 12) {
+                monthlyAggregation[rec.month] += rec.incidents || 0;
+            }
+        });
+    }
 
     surveillanceChart.data.datasets[0].data = monthlyAggregation;
     surveillanceChart.update();
 }
 
-async function loadSurveillanceLogsTable() {
-    try {
-        legacyLogsCache = await fetchRecentSurveillanceLogs(10);
-        renderCombinedSurveillanceLogs();
-    } catch (err) {
-        console.error('Log error:', err);
-    }
-}
-
-function renderCombinedSurveillanceLogs() {
+function renderSurveillanceLogs() {
     const tableBody = document.querySelector('.surveillance-table tbody, #incidentLogTableBody');
     if (!tableBody) return;
 
-    const combined = [...liveLogsCache, ...legacyLogsCache].slice(0, 10);
-    if (!combined.length) {
-        tableBody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding: 20px; color: #7E8B9B;">No recent bite surveillance incidents reported.</td></tr>`;
+    if (!liveLogsCache.length) {
+        tableBody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding: 20px; color: #7E8B9B;">No recent animal incident records reported.</td></tr>`;
         return;
     }
 
-    tableBody.innerHTML = combined
+    tableBody.innerHTML = liveLogsCache
         .map(
             (data) => `
             <tr>
@@ -348,7 +374,7 @@ function renderCombinedSurveillanceLogs() {
                 <td>${esc(data.municipality || '—')}</td>
                 <td>${esc(data.animalSpecies || 'Unknown')}</td>
                 <td><span class="badge badge-cat2">${esc(data.exposureCategory || 'Category II')}</span></td>
-                <td><span class="badge badge-cleared">${esc(data.status || 'Under Observation')}</span></td>
+                <td><span class="badge ${data.isUnderObservation ? 'badge-cleared' : ''}">${esc(data.status)}</span></td>
             </tr>
         `
         )

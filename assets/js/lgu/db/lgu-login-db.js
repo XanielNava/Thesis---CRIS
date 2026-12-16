@@ -17,15 +17,10 @@ import {
 const LGU_USERS_COLLECTION = 'lgu-users';
 
 /**
- * Authenticates LGU personnel and validates their status, district, municipality, and designation.
+ * Authenticates LGU personnel via email & password and loads their assigned
+ * district, municipality, and designation from `lgu-users`.
  */
-export async function authenticateLguPersonnel({
-    email,
-    password,
-    selectedDistrict,
-    selectedMunicipality,
-    selectedDesignation
-}) {
+export async function authenticateLguPersonnel({ email, password }) {
     try {
         // 1. Firebase Auth Sign-In
         const userCredential = await signInWithEmailAndPassword(auth, email.trim(), password);
@@ -55,36 +50,24 @@ export async function authenticateLguPersonnel({
             throw new Error(`Your LGU account has been deactivated or rejected by the Provincial Veterinary Office.${reason}`);
         }
 
-        // 4. Jurisdiction Guard: District & Municipality check
+        // 4. Resolve jurisdiction & designation directly from Firestore profile
         const userDistrict = (data.district || data.address?.district || '').trim();
         const userMunicipality = (data.municipality || data.address?.municipality || '').trim();
+        const userRole = (data.designation || 'LGU Personnel').trim();
+        const fullName =
+            data.fullName ||
+            [data.firstName, data.middleName, data.lastName].filter(Boolean).join(' ') ||
+            'LGU Duty Personnel';
 
-        if (selectedDistrict && userDistrict && userDistrict.toLowerCase() !== selectedDistrict.trim().toLowerCase()) {
-            await signOut(auth);
-            throw new Error(`District mismatch: Your account is registered under ${userDistrict}.`);
-        }
-
-        if (selectedMunicipality && userMunicipality && userMunicipality.toLowerCase() !== selectedMunicipality.trim().toLowerCase()) {
-            await signOut(auth);
-            throw new Error(`Municipality mismatch: Your account is registered under the LGU of ${userMunicipality}.`);
-        }
-
-        // 5. Designation Guard
-        const userRole = (data.designation || '').trim();
-        if (selectedDesignation && userRole.toLowerCase() !== selectedDesignation.trim().toLowerCase()) {
-            await signOut(auth);
-            throw new Error(`Designation mismatch: You are authorized as "${userRole}". Please select the correct designation.`);
-        }
-
-        // 6. Update last login timestamp
+        // 5. Update last login timestamp
         await updateDoc(userDocRef, {
             lastLoginAt: serverTimestamp()
         }).catch(() => {});
 
-        // 7. Cache LGU session in localStorage
+        // 6. Cache LGU session in localStorage
         localStorage.setItem('userUid', user.uid);
         localStorage.setItem('userEmail', user.email);
-        localStorage.setItem('userFullName', data.fullName || 'LGU Duty Personnel');
+        localStorage.setItem('userFullName', fullName);
         localStorage.setItem('userRole', userRole);
         localStorage.setItem('userDesignation', userRole);
         localStorage.setItem('userDistrict', userDistrict);
@@ -92,14 +75,14 @@ export async function authenticateLguPersonnel({
         localStorage.setItem('userStatus', status);
         localStorage.setItem('accountType', 'lgu');
 
-        // 8. Redirect to LGU Dashboard
+        // 7. Redirect to LGU Dashboard
         return {
             uid: user.uid,
             email: user.email,
             role: userRole,
             district: userDistrict,
             municipality: userMunicipality,
-            redirectUrl: 'lgu-animal-registry.html' // Default LGU dashboard
+            redirectUrl: 'lgu-animal-registry.html'
         };
 
     } catch (error) {

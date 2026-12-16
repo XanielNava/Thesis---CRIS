@@ -94,8 +94,15 @@ const ILOILO_DISTRICT_MAP = {
     'san dionisio': '5th District',
     'san rafael': '5th District',
     sara: '5th District',
-    // Lone / HUC
-    iloilo: 'Lone District'
+    // Lone / HUC (including Iloilo City districts)
+    iloilo: 'Lone District',
+    jaro: 'Lone District',
+    mandurriao: 'Lone District',
+    molo: 'Lone District',
+    arevalo: 'Lone District',
+    'villa arevalo': 'Lone District',
+    'la paz': 'Lone District',
+    lapuz: 'Lone District'
 };
 
 function normalizeMunicipality(raw) {
@@ -224,9 +231,21 @@ async function fetchLiveIncidentRecords() {
 
     snapshot.forEach((docSnap) => {
         const data = docSnap.data() || {};
+        const statusLower = String(data.status || '').toLowerCase();
+
+        // Skip unclaimed mobile QR pre-fills still waiting for ABTC intake
+        if (
+            data.claimedByAbtc === false ||
+            data.abtcClaimed === false ||
+            statusLower.includes('pending abtc')
+        ) {
+            return;
+        }
+
         const exposure = data.exposure || {};
         const patientMeta = data.patient || {};
         const address = data.address || {};
+        const orders = data.physicianOrders || {};
 
         // Anonymized location only (excludes patient names and personal street addresses)
         const municipality = normalizeMunicipality(
@@ -299,29 +318,36 @@ async function fetchLiveIncidentRecords() {
         else bucket.bitingOthers += 1;
 
         // Exposure Category (Category I / II / III)
-        const cat = String(exposure.category || data.classification || data.category || '')
+        const cat = String(
+            exposure.category || data.exposureCategory || data.classification || data.category || ''
+        )
             .trim()
             .toUpperCase();
         if (cat === 'CATEGORY I' || cat === 'I' || cat === '1') bucket.category1 += 1;
         else if (cat === 'CATEGORY II' || cat === 'II' || cat === '2') bucket.category2 += 1;
         else if (cat === 'CATEGORY III' || cat === 'III' || cat === '3') bucket.category3 += 1;
 
-        // Animal Observation Status
+        // Animal Observation Status (matches ITR `physicianOrders.observeAnimal` & `animalStatus`)
         const animalStatus = String(exposure.animalStatus || data.animalStatus || '')
             .trim()
             .toLowerCase();
-        if (
+        const isCleared =
+            animalStatus.includes('clear') ||
+            animalStatus.includes('healthy after') ||
+            animalStatus.includes('complet');
+
+        if (isCleared) {
+            bucket.clearedObservation += 1;
+        } else if (
+            Boolean(orders.observeAnimal) ||
             animalStatus.includes('observ') ||
-            animalStatus === 'alive' ||
-            animalStatus === 'quarantine'
+            animalStatus.includes('alive') ||
+            animalStatus.includes('caged') ||
+            animalStatus.includes('leashed') ||
+            animalStatus.includes('confined') ||
+            animalStatus.includes('quarantine')
         ) {
             bucket.underObservation += 1;
-        } else if (
-            animalStatus.includes('clear') ||
-            animalStatus.includes('healthy') ||
-            animalStatus.includes('complet')
-        ) {
-            bucket.clearedObservation += 1;
         }
     });
 

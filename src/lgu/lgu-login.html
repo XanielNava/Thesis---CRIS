@@ -46,23 +46,6 @@
             </a>
 
             <form id="loginForm">
-                <!-- Congressional District Dropdown -->
-                <label for="district">District</label>
-                <select id="district" name="district" onchange="updateMunicipalities()" required>
-                    <option value="">Select District</option>
-                    <option value="1st District">1st District</option>
-                    <option value="2nd District">2nd District</option>
-                    <option value="3rd District">3rd District</option>
-                    <option value="4th District">4th District</option>
-                    <option value="5th District">5th District</option>
-                </select>
-
-                <!-- Municipality Dropdown (Populated Dynamically) -->
-                <label for="municipality">Municipality / City</label>
-                <select id="municipality" name="municipality" required disabled>
-                    <option value="">Select District First</option>
-                </select>
-
                 <!-- Official Email -->
                 <label for="email">Official Email</label>
                 <input type="email" id="email" placeholder="Enter Email" required>
@@ -75,16 +58,6 @@
                         <svg class="eye-icon" viewBox="0 0 24 24"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>
                     </button>
                 </div>
-
-                <!-- LGU Designation -->
-                <label for="designation">Designation</label>
-                <select id="designation" name="designation" required>
-                    <option value="">Select Designation</option>
-                    <option value="Administrator">Administrator</option>
-                    <option value="Veterinary Officer">Veterinary Officer</option>
-                    <option value="Health Officer">Health Officer</option>
-                    <option value="Data Encoder">Data Encoder</option>
-                </select>
 
                 <!-- Actions -->
                 <div class="button-container">
@@ -105,38 +78,8 @@
     <!-- Footer -->
     <footer class="footer"></footer>
 
-    <!-- Script for Cascading District-Municipality Filter & Password Toggle -->
+    <!-- Script for Password Toggle -->
     <script>
-        const municipalityData = {
-            "1st District": ["Guimbal", "Igbaras", "Miagao", "Oton", "San Joaquin", "Tigbauan", "Tubungan"],
-            "2nd District": ["Alimodian", "Leganes", "Leon", "New Lucena", "Pavia", "San Miguel", "Santa Barbara", "Zarraga"],
-            "3rd District": ["Badiangan", "Bingawan", "Cabatuan", "Calinog", "Janiuay", "Lambunao", "Maasin", "Mina", "Pototan"],
-            "4th District": ["Anilao", "Banate", "Barotac Nuevo", "Dingle", "Dueñas", "Dumangas", "Passi City", "San Enrique"],
-            "5th District": ["Ajuy", "Balasan", "Barotac Viejo", "Batad", "Carles", "Concepcion", "Estancia", "Lemery", "San Dionisio", "San Rafael", "Sara"],
-        };
-
-        function updateMunicipalities() {
-            const districtSelect = document.getElementById('district');
-            const municipalitySelect = document.getElementById('municipality');
-            const selectedDistrict = districtSelect.value;
-
-            // Reset dropdown
-            municipalitySelect.innerHTML = '<option value="">Select Municipality / City</option>';
-
-            if (selectedDistrict && municipalityData[selectedDistrict]) {
-                municipalitySelect.disabled = false;
-                municipalityData[selectedDistrict].forEach(muni => {
-                    const option = document.createElement('option');
-                    option.value = muni;
-                    option.textContent = muni;
-                    municipalitySelect.appendChild(option);
-                });
-            } else {
-                municipalitySelect.disabled = true;
-                municipalitySelect.innerHTML = '<option value="">Select District First</option>';
-            }
-        }
-
         function toggleVisibility(inputId, btn) {
             const input = document.getElementById(inputId);
             const icon = btn.querySelector('.eye-icon');
